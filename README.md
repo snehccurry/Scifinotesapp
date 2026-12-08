@@ -18,7 +18,8 @@
 - **A real editor.** Move around the lines with the arrow keys and the mouse, edit anything, undo and redo.
 - **Saves itself.** Every page is a plain `.txt` file in `Documents\SciFiNotes\<notebook>\<section>\`, so your notes stay readable without the app.
 - **Deleting is safe.** Deleted pages, sections and notebooks go to `Documents\SciFiNotes\.trash`, not away for good.
-- **Remembers where you were.** Open tabs, opacity, window size and text size come back next time.
+- **Light or dark.** The **Light mode / Dark mode** button at the top switches the whole window, title bar included.
+- **Remembers where you were.** Open tabs, theme, opacity, window size and text size come back next time.
 
 ## Keys
 

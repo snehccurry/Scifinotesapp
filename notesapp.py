@@ -26,15 +26,29 @@ BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 # ------------------------------------------------------------------ theme ---
 
-BG = "#070c12"
-PANEL = "#0b141d"
-PANEL_2 = "#0f1c28"
-LINE = "#16303f"
-ACCENT = "#3ff0ff"
-ACCENT_DIM = "#1a8a99"
-TEXT = "#bff8ff"
-MUTED = "#5f8a96"
-SELECT = "#14506a"
+THEMES = {
+    "dark": dict(
+        BG="#070c12", PANEL="#0b141d", PANEL_2="#0f1c28", LINE="#16303f", ACCENT="#3ff0ff",
+        ACCENT_DIM="#1a8a99", TEXT="#bff8ff", MUTED="#5f8a96", SELECT="#14506a", SEL_FG="#ffffff",
+        SEG_LO="#0d5866", SEG_HOT="#e6fdff", SEG_HOVER="#1d3d4d", DANGER="#ff6b81",
+    ),
+    "light": dict(
+        BG="#f3f8fb", PANEL="#e6eff4", PANEL_2="#dbe7ee", LINE="#c2d4de", ACCENT="#0a8fa3",
+        ACCENT_DIM="#62b6c3", TEXT="#10303c", MUTED="#67838f", SELECT="#bde6ee", SEL_FG="#06222b",
+        SEG_LO="#9fd6df", SEG_HOT="#05606e", SEG_HOVER="#aac3cf", DANGER="#d6334f",
+    ),
+}
+THEME = "dark"
+
+
+def apply_theme(name: str):
+    """Swap the module-level colours; widgets built afterwards use the new palette."""
+    global THEME
+    THEME = name if name in THEMES else "dark"
+    globals().update(THEMES[THEME])
+
+
+apply_theme("dark")
 UI_FONT = ("Segoe UI", 10)
 UI_BOLD = ("Segoe UI Semibold", 10)
 MONO = "Cascadia Mono"
@@ -172,18 +186,18 @@ class OpacityDial(tk.Canvas):
             x = self.x0 + i * seg_w
             h = 8 + 12 * (i / (self.SEGS - 1))  # rising bars
             on = i < lit
-            col = mix("#0d5866", ACCENT, i / (self.SEGS - 1)) if on else (LINE if not self.hover else "#1d3d4d")
+            col = mix(SEG_LO, ACCENT, i / (self.SEGS - 1)) if on else (LINE if not self.hover else SEG_HOVER)
             if on and i == lit - 1:
                 # leading edge glows
                 self.create_rectangle(x - 1, 27 - h - 2, x + seg_w - 1, 29, fill=mix(ACCENT, BG, 0.7), outline="")
-                col = "#e6fdff"
+                col = SEG_HOT
             self.create_rectangle(x + 1, 27 - h, x + seg_w - 2, 27, fill=col, outline="")
         # baseline + scan tick
         self.create_line(self.x0, 30, self.x1, 30, fill=mix(ACCENT_DIM, BG, 0.4))
         kx = self.x0 + t * (self.x1 - self.x0)
         self.create_polygon(kx - 4, 34, kx + 4, 34, kx, 29, fill=ACCENT, outline="")
         # readout
-        self.create_text(self.x1 + 34, 13, text=f"{int(v)}%", fill=mix(ACCENT, "#ffffff", 0.3),
+        self.create_text(self.x1 + 34, 13, text=f"{int(v)}%", fill=mix(ACCENT, TEXT, 0.3),
                          font=(MONO, 13, "bold"))
         label = "SOLID" if v >= 100 else ("GHOST" if v <= 40 else "CLEAR")
         self.create_text(self.x1 + 34, 28, text=label, fill=MUTED, font=("Segoe UI Semibold", 7))
@@ -221,7 +235,7 @@ class PageTab:
         body.pack(fill="both", expand=True, padx=(28, 6), pady=(6, 12))
         self.text = tk.Text(
             body, wrap="word", undo=True, maxundo=-1, bg=BG, fg=TEXT, insertbackground=ACCENT,
-            insertwidth=2, selectbackground=SELECT, selectforeground="#ffffff", relief="flat",
+            insertwidth=2, selectbackground=SELECT, selectforeground=SEL_FG, relief="flat",
             highlightthickness=0, font=(MONO, app.font_size), padx=4, pady=4, spacing1=2, spacing3=2,
         )
         sb = ttk.Scrollbar(body, orient="vertical", command=self.text.yview, style="Sci.Vertical.TScrollbar")
@@ -259,7 +273,7 @@ class PageTab:
             w.bind("<Button-1>", lambda e: app.activate(self))
             w.bind("<Button-2>", lambda e: app.close_tab(self))
         self.close_btn.bind("<Button-1>", lambda e: app.close_tab(self))
-        self.close_btn.bind("<Enter>", lambda e: self.close_btn.configure(fg="#ff6b81"))
+        self.close_btn.bind("<Enter>", lambda e: self.close_btn.configure(fg=DANGER))
         self.close_btn.bind("<Leave>", lambda e: self.close_btn.configure(fg=ACCENT if self.is_active() else MUTED))
 
     # -- helpers
@@ -394,6 +408,7 @@ class App:
         self.section = None
         self.page_paths = []
         self.font_size = int(self.s.get("font_size", 12))
+        apply_theme(self.s.get("theme", "dark"))
 
         root.title("Sci-fi Notes")
         root.geometry(self.s.get("geometry", "1200x760"))
@@ -423,7 +438,7 @@ class App:
         st.theme_use("clam")
         st.configure("Sci.Treeview", background=PANEL, fieldbackground=PANEL, foreground=TEXT,
                      borderwidth=0, font=UI_FONT, rowheight=30)
-        st.map("Sci.Treeview", background=[("selected", SELECT)], foreground=[("selected", "#ffffff")])
+        st.map("Sci.Treeview", background=[("selected", SELECT)], foreground=[("selected", SEL_FG)])
         st.layout("Sci.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
         st.configure("Sci.Vertical.TScrollbar", background=PANEL_2, troughcolor=BG, bordercolor=BG,
                      arrowcolor=ACCENT_DIM, lightcolor=PANEL_2, darkcolor=PANEL_2, gripcount=0)
@@ -431,7 +446,8 @@ class App:
         st.configure("Sci.Horizontal.TScale", background=BG, troughcolor=LINE, bordercolor=BG,
                      lightcolor=ACCENT, darkcolor=ACCENT_DIM)
 
-    def button(self, parent, text, cmd, bg=PANEL, fg=ACCENT, **kw):
+    def button(self, parent, text, cmd, bg=None, fg=None, **kw):
+        bg, fg = bg or PANEL, fg or ACCENT  # resolved now so the current theme applies
         b = tk.Label(parent, text=text, bg=bg, fg=fg, font=UI_FONT, padx=10, pady=5, cursor="hand2", **kw)
         b.bind("<Button-1>", lambda e: cmd())
         b.bind("<Enter>", lambda e: b.configure(bg=SELECT))
@@ -448,6 +464,7 @@ class App:
         self.status.pack(side="left", padx=16)
 
         self.button(top, "A+", lambda: self.zoom(1), bg=BG).pack(side="right")
+        self.button(top, "◐ Light mode" if THEME == "dark" else "◑ Dark mode", self.toggle_theme, bg=BG).pack(side="right")
         self.button(top, "A−", lambda: self.zoom(-1), bg=BG).pack(side="right")
         self.pin_btn = self.button(top, "", self.toggle_pin, bg=BG)
         self.pin_btn.pack(side="right", padx=(0, 6))
@@ -486,7 +503,7 @@ class App:
         self.section_label = tk.Label(mh, text="PAGES", bg=PANEL_2, fg=MUTED, font=("Segoe UI Semibold", 9), anchor="w")
         self.section_label.pack(side="left", fill="x", expand=True)
         self.pages = tk.Listbox(
-            mid, bg=PANEL_2, fg=TEXT, selectbackground=SELECT, selectforeground="#ffffff", activestyle="none",
+            mid, bg=PANEL_2, fg=TEXT, selectbackground=SELECT, selectforeground=SEL_FG, activestyle="none",
             relief="flat", highlightthickness=0, font=UI_FONT, bd=0,
         )
         self.pages.pack(fill="both", expand=True, padx=4)
@@ -640,7 +657,7 @@ class App:
         row = self.tree.identify_row(e.y)
         if row:
             self.tree.selection_set(row)
-        m = tk.Menu(self.root, tearoff=0, bg=PANEL_2, fg=TEXT, activebackground=SELECT, activeforeground="#fff")
+        m = tk.Menu(self.root, tearoff=0, bg=PANEL_2, fg=TEXT, activebackground=SELECT, activeforeground=SEL_FG)
         m.add_command(label="New notebook", command=self.new_notebook)
         m.add_command(label="New section", command=self.new_section)
         if row:
@@ -802,7 +819,7 @@ class App:
 
     def page_menu(self, e):
         i = self.page_at(e)
-        m = tk.Menu(self.root, tearoff=0, bg=PANEL_2, fg=TEXT, activebackground=SELECT, activeforeground="#fff")
+        m = tk.Menu(self.root, tearoff=0, bg=PANEL_2, fg=TEXT, activebackground=SELECT, activeforeground=SEL_FG)
         m.add_command(label="New page  (Ctrl+N)", command=self.new_page)
         if i is not None:
             self.pages.selection_clear(0, "end")
@@ -875,7 +892,21 @@ class App:
         if not self.tabs and self.page_paths:
             self.open_page(self.page_paths[0])
 
+    def toggle_theme(self):
+        """Rebuild the whole window in the other palette, keeping tabs and layout."""
+        self.s["theme"] = "light" if THEME == "dark" else "dark"
+        self.save_state()
+        root = self.root
+        for w in root.winfo_children():
+            w.destroy()
+        App(root)
+        title_bar(root)
+
     def quit(self):
+        self.save_state()
+        self.root.destroy()
+
+    def save_state(self):
         if self.active:
             self.active.rename()
         self.save_all()
@@ -891,15 +922,16 @@ class App:
                 "active": str(self.active.path) if self.active else None,
                 "w_left": self.main.sash_coord(0)[0] if len(panes) > 1 else 230,
                 "w_mid": (self.main.sash_coord(1)[0] - self.main.sash_coord(0)[0]) if len(panes) > 2 else 210,
+                "theme": self.s.get("theme", THEME),
             }
+            self.s.update(s)
             SETTINGS_FILE.write_text(json.dumps(s, indent=2), encoding="utf-8")
         except Exception:
             pass
-        self.root.destroy()
 
 
-def dark_title_bar(root: tk.Tk):
-    """Paint the Windows title bar to match the app (Windows 10 20H1+ dark, Windows 11 exact colour)."""
+def title_bar(root: tk.Tk):
+    """Paint the Windows title bar to match the theme (Windows 10 20H1+ light/dark, Windows 11 exact colour)."""
     if sys.platform != "win32":
         return
     try:
@@ -914,8 +946,9 @@ def dark_title_bar(root: tk.Tk):
             v = ctypes.c_int(value)
             return dwm(hwnd, attr, ctypes.byref(v), ctypes.sizeof(v))
 
-        if put(20, 1) != 0:  # DWMWA_USE_IMMERSIVE_DARK_MODE (older builds use 19)
-            put(19, 1)
+        dark = 1 if THEME == "dark" else 0
+        if put(20, dark) != 0:  # DWMWA_USE_IMMERSIVE_DARK_MODE (older builds use 19)
+            put(19, dark)
 
         def colorref(hex_color):  # #rrggbb -> 0x00bbggrr
             r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
@@ -940,7 +973,7 @@ def main():
     first_run()
     root = tk.Tk()
     App(root)
-    dark_title_bar(root)
+    title_bar(root)
     root.mainloop()
 
 
