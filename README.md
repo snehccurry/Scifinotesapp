@@ -8,6 +8,8 @@
 
 <p>A see-through notebook that floats over whatever you're watching or reading.<br>Notebooks, chapters and pages like OneNote, with tabs, Python-style indenting and a neon opacity meter.</p>
 
+<p><a href="https://github.com/snehccurry/Scifinotesapp/releases/latest/download/SciFiNotes.exe"><strong>⬇ Download SciFiNotes.exe</strong></a> · Windows · no install needed · <a href="https://github.com/snehccurry/Scifinotesapp/releases/latest">release notes</a></p>
+
 <img src="docs/images/02-glass.webp" width="900" alt="Sci-fi Notes in Glass mode at 72% opacity over a lecture slide titled Waves and Oscillations; the slide's damped wave shows through behind the notes">
 
 </div>
@@ -53,7 +55,9 @@ Right-click notebooks, sections and pages to rename, delete or open them. **Impo
 
 ## Run it
 
-You need Python 3.9 or later for Windows. The installer from [python.org](https://www.python.org/downloads/) includes tkinter, and nothing else is needed.
+**Easiest:** download [SciFiNotes.exe](https://github.com/snehccurry/Scifinotesapp/releases/latest/download/SciFiNotes.exe) from the [latest release](https://github.com/snehccurry/Scifinotesapp/releases/latest) and double-click it. It runs on Windows without Python. The exe isn't code-signed, so the first time Windows may say it's from an unknown publisher: click **More info → Run anyway**.
+
+**From source:** you need Python 3.9 or later for Windows. The installer from [python.org](https://www.python.org/downloads/) includes tkinter, and nothing else is needed.
 
 ```powershell
 git clone https://github.com/snehccurry/Scifinotesapp.git
