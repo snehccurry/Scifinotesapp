@@ -977,8 +977,9 @@ class App:
         root = self.root
         for w in root.winfo_children():
             w.destroy()
-        App(root)
+        new = App(root)
         title_bar(root)
+        return new
 
     def quit(self):
         self.save_state()
