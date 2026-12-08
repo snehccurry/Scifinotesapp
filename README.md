@@ -1,47 +1,59 @@
 <div align="center">
 
+<img src="docs/images/icon.png" width="96" alt="Sci-fi Notes icon: a neon cyan notebook inside a glowing hexagon">
+
 <h1>Sci-fi Notes</h1>
 
 <p><strong>Notes with a little atmosphere.</strong></p>
 
-<p>A see-through notebook that floats over whatever you're watching or reading. Notebooks, chapters and pages like OneNote, with tabs and an opacity slider.</p>
+<p>A see-through notebook that floats over whatever you're watching or reading.<br>Notebooks, chapters and pages like OneNote, with tabs, Python-style indenting and a neon opacity meter.</p>
 
-<img src="docs/images/01-notes.webp" width="900" alt="Sci-fi Notes in a translucent window, cyan text over a design tutorial playing behind it">
+<img src="docs/images/02-glass.webp" width="900" alt="Sci-fi Notes in Glass mode at 72% opacity over a lecture slide titled Waves and Oscillations; the slide's damped wave shows through behind the notes">
 
 </div>
 
 ## What you get
 
+<img src="docs/images/01-notebooks.webp" width="900" alt="Sci-fi Notes in dark mode: notebooks Physics, Computer Science and Ideas on the left, the Waves section's pages in the middle, and an open page called Simple harmonic motion with indented notes, in one of three tabs">
+
 - **Notebooks → sections → pages.** Notebooks and their sections (chapters) sit on the left, the section's pages next to them, the page you're writing on the right.
 - **Tabs.** Click a page to open it. Ctrl+click or middle-click opens it in a new tab, so you can keep several pages open at once.
-- **See through it.** Drag or scroll on the neon opacity meter (15–100%) and write over a video or slide deck. Double-click it to flip between solid and see-through. **Pin on top** keeps the window above them.
-- **A real editor.** Move around the lines with the arrow keys and the mouse, edit anything, undo and redo.
+- **A real editor.** Move around the lines with the arrow keys and the mouse, edit anything, undo and redo. Alt+Up / Alt+Down moves a line.
+- **Python-style indenting.** End a line with `:` and press Enter, and the next line is indented. Enter keeps your indent, Tab and Shift+Tab indent and dedent, and bullets and numbered lists carry on by themselves.
 - **Saves itself.** Every page is a plain `.txt` file in `Documents\SciFiNotes\<notebook>\<section>\`, so your notes stay readable without the app.
-- **Deleting is safe.** Deleted pages, sections and notebooks go to `Documents\SciFiNotes\.trash`, not away for good.
-- **Dark or Glass.** The **Glass mode** button turns the window into smoky tinted glass you can see through (it drops opacity to 72% if it was higher). **Dark mode** brings back solid dark and your old opacity.
-- **Remembers where you were.** Open tabs, theme, opacity, window size and text size come back next time.
+- **Deleting is safe.** Deleted pages, sections and notebooks go to `Documents\SciFiNotes\.trash`, so you can get them back.
+- **Remembers where you were.** Open tabs, mode, opacity, window size and text size come back next time.
+
+## Write over the lecture
+
+**Glass mode** turns the window into smoky tinted glass: the slide or video behind shows through and your notes stay readable. Press **Pin on top** to keep the window above it while you watch. **Dark mode** brings back the solid look and your old opacity.
+
+<img src="docs/images/03-opacity.webp" width="640" alt="The opacity meter: an eye icon, a row of rising cyan bars lit up to 80 percent, and the label CLEAR">
+
+Set how see-through it is with the opacity meter at the top: drag it, scroll on it, or double-click it to flip between solid and see-through.
 
 ## Keys
 
 | Keys | Does |
 | --- | --- |
-| Alt+Up / Alt+Down | Move the current line (or selected lines) up or down |
 | Enter | Keeps your indent; after a line ending in `:` it indents one more level, like Python |
 | Tab / Shift+Tab | Indent / dedent (the whole selection too); Backspace in the indent removes a level |
+| Alt+Up / Alt+Down | Move the current line (or selected lines) up or down |
 | Ctrl+D | Stamp the date and time |
-| Ctrl+. | Turn a bullet on or off for the line (Enter continues bullets and numbered lists) |
+| Ctrl+. | Turn a bullet on or off for the line |
 | Ctrl+N | New page in the current section |
 | Ctrl+W | Close the tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+Shift+= / Ctrl+Shift+- | More / less opaque |
 | Ctrl+= / Ctrl+- | Bigger / smaller text |
 | F2 | Rename the selected notebook, section or page |
+| Delete | Delete the selected page, section or notebook (it goes to the trash folder) |
 
-Right-click notebooks, sections and pages for rename, delete and more. **Import .txt** brings old text files (such as notes from the first version of this app in your Documents folder) in as pages.
+Right-click notebooks, sections and pages to rename, delete or open them. **Import .txt** brings old text files in as pages, such as the `<subject>.txt` files the first version of this app saved in your Documents folder.
 
 ## Run it
 
-You need Python 3.9 or later for Windows (the installer from [python.org](https://www.python.org/downloads/) includes tkinter). Nothing else to install.
+You need Python 3.9 or later for Windows. The installer from [python.org](https://www.python.org/downloads/) includes tkinter, and nothing else is needed.
 
 ```powershell
 git clone https://github.com/snehccurry/Scifinotesapp.git
@@ -53,7 +65,7 @@ Or double-click **`Sci-fi Notes.bat`** to start it without a console window.
 
 ### Build a standalone .exe
 
-Double-click **`build_exe.bat`**. It installs [PyInstaller](https://pyinstaller.org/) and builds `dist\SciFiNotes.exe`, which runs on Windows machines without Python.
+Double-click **`build_exe.bat`** to get `dist\SciFiNotes.exe`, which runs on Windows without Python. It makes a private `.venv-build` folder, installs [PyInstaller](https://pyinstaller.org/) and Pillow there (not into your main Python), draws the icon and builds `dist\SciFiNotes.exe`.
 
 ### Keep notes somewhere else
 
@@ -65,7 +77,7 @@ $env:SCIFINOTES_HOME = "D:\Notes"; python notesapp.py
 
 ## Tech stack
 
-Python standard library only: tkinter for the window, plain text files for storage.
+Python standard library only: tkinter for the window, plain text files for storage. Pillow and PyInstaller are only used to build the icon and the .exe.
 
 ## Credits
 
