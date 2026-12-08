@@ -409,6 +409,12 @@ class App:
         root.geometry(self.s.get("geometry", "1200x760"))
         root.minsize(760, 420)
         root.configure(bg=BG)
+        icon = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "assets" / "icon.ico"
+        if icon.exists():
+            try:
+                root.iconbitmap(default=str(icon))
+            except tk.TclError:
+                pass
         self.alpha = tk.DoubleVar(value=float(self.s.get("opacity", 88)))
         self.topmost = tk.BooleanVar(value=bool(self.s.get("topmost", False)))
         self.apply_alpha()
@@ -908,6 +914,7 @@ def main():
         try:
             import ctypes
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Longai.SciFiNotes")
         except Exception:
             pass
     ROOT.mkdir(parents=True, exist_ok=True)
