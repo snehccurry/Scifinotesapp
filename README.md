@@ -19,7 +19,7 @@
 <img src="docs/images/01-notebooks.webp" width="900" alt="Sci-fi Notes in dark mode at 85% over a Waves and Oscillations lecture slide: notebooks Physics, Computer Science and Ideas on the left, the Waves section's pages in the middle, and an open page called Simple harmonic motion with indented notes, in one of three tabs">
 
 - **Notebooks → sections → pages.** Notebooks and their sections (chapters) sit on the left, the section's pages next to them, the page you're writing on the right.
-- **Tabs.** Click a page to open it. Ctrl+click or middle-click opens it in a new tab, so you can keep several pages open at once.
+- **Tabs and windows.** Click a page to open it in the current tab. **Double-click**, **hold the click**, Ctrl+click or middle-click opens it in a **new tab**. Right-click a page for **Open here**, **Open in new tab** or **Open in new window**, or turn on **Single click opens a new tab** if you always want tabs. Windows follow the opacity and Pin on top, and come back next time.
 - **A real editor.** Move around the lines with the arrow keys and the mouse, edit anything, undo and redo. Alt+Up / Alt+Down moves a line.
 - **Python-style indenting.** End a line with `:` and press Enter, and the next line is indented. Enter keeps your indent, Tab and Shift+Tab indent and dedent, and bullets and numbered lists carry on by themselves.
 - **Saves itself.** Every page is a plain `.txt` file in `Documents\SciFiNotes\<notebook>\<section>\`, so your notes stay readable without the app.

@@ -466,6 +466,76 @@ class PageTab:
         self.app.refresh_pages()
 
 
+# ---------------------------------------------------------------- windows ---
+
+
+class PopOut:
+    """A page in its own window. Acts as the PageTab's host, passing app-wide calls to the main app."""
+
+    def __init__(self, app, path: Path):
+        self.app = app
+        self.root = app.root
+        self.active = None
+        self.win = tk.Toplevel(app.root, bg=BG)
+        self.win.title(path.stem)
+        self.win.geometry("780x660")
+        self.win.minsize(420, 300)
+        self.content = tk.Frame(self.win, bg=BG)
+        self.content.pack(fill="both", expand=True)
+        self.tabbar = tk.Frame(self.win, bg=BG)  # the page's tab button lives here, never shown
+        self.tab = PageTab(self, path)
+        self.active = self.tab
+        self.tab.frame.pack(fill="both", expand=True)
+        self.win.attributes("-alpha", app.alpha.get() / 100)
+        self.win.attributes("-topmost", app.topmost.get())
+        self.win.protocol("WM_DELETE_WINDOW", self.close)
+        self.win.bind("<Control-w>", lambda e: self.close())
+        title_bar(self.win)
+        self.tab.text.focus_set()
+
+    # what PageTab expects from its host
+    @property
+    def font_size(self):
+        return self.app.font_size
+
+    def set_status(self, msg):
+        self.app.set_status(msg)
+
+    def refresh_pages(self):
+        self.win.title(self.tab.path.stem)
+        self.app.refresh_pages()
+
+    def new_page(self):
+        return self.app.new_page()
+
+    def activate(self, _tab):
+        self.focus()
+
+    def close_tab(self, _tab, pick_next=True):
+        return self.close()
+
+    def cycle(self, _d):
+        return "break"
+
+    def focus(self):
+        self.win.deiconify()
+        self.win.lift()
+        self.tab.text.focus_set()
+
+    def close(self):
+        t = self.tab
+        if t.save_job:
+            self.root.after_cancel(t.save_job)
+            t.save_job = None
+        if t.path.exists():
+            t.rename()
+            t.save()
+        if self in self.app.popouts:
+            self.app.popouts.remove(self)
+        self.win.destroy()
+        return "break"
+
+
 # -------------------------------------------------------------------- app ---
 
 
@@ -474,6 +544,11 @@ class App:
         self.root = root
         self.s = load_settings()
         self.tabs = []
+        self.popouts = []
+        self.press_job = None
+        self.click_job = None
+        self.long_pressed = False
+        self.just_doubled = False
         self.active = None
         self.section = None
         self.page_paths = []
@@ -492,6 +567,7 @@ class App:
                 pass
         self.alpha = tk.DoubleVar(value=float(self.s.get("opacity", 88)))
         self.topmost = tk.BooleanVar(value=bool(self.s.get("topmost", False)))
+        self.click_new_tab = tk.BooleanVar(value=bool(self.s.get("click_new_tab", False)))
         self.apply_alpha()
         root.attributes("-topmost", self.topmost.get())
 
@@ -577,7 +653,9 @@ class App:
             relief="flat", highlightthickness=0, font=UI_FONT, bd=0,
         )
         self.pages.pack(fill="both", expand=True, padx=4)
+        self.pages.bind("<ButtonPress-1>", self.on_page_press, add="+")
         self.pages.bind("<ButtonRelease-1>", self.on_page_click)
+        self.pages.bind("<Double-Button-1>", self.on_page_double)
         self.pages.bind("<Button-2>", self.on_page_middle)
         self.pages.bind("<Return>", lambda e: self.open_selected_page())
         self.pages.bind("<Button-3>", self.page_menu)
@@ -622,6 +700,8 @@ class App:
     def apply_alpha(self):
         v = max(15, min(100, self.alpha.get()))
         self.root.attributes("-alpha", v / 100)
+        for p in getattr(self, "popouts", []):
+            p.win.attributes("-alpha", v / 100)
         if hasattr(self, "dial"):
             self.dial.draw()
 
@@ -633,6 +713,8 @@ class App:
     def toggle_pin(self):
         self.topmost.set(not self.topmost.get())
         self.root.attributes("-topmost", self.topmost.get())
+        for p in self.popouts:
+            p.win.attributes("-topmost", self.topmost.get())
         self.update_pin()
 
     def update_pin(self):
@@ -641,7 +723,7 @@ class App:
 
     def zoom(self, d):
         self.font_size = max(8, min(36, self.font_size + d))
-        for t in self.tabs:
+        for t in self.all_tabs():
             t.text.configure(font=(MONO, self.font_size))
         return "break"
 
@@ -751,7 +833,7 @@ class App:
             node.rename(target)
         except OSError as exc:
             return messagebox.showerror("Rename", str(exc))
-        for t in self.tabs:  # keep open tabs pointing at the moved files
+        for t in self.all_tabs():  # keep open tabs and windows pointing at the moved files
             try:
                 t.path = target / t.path.relative_to(node)
             except ValueError:
@@ -774,6 +856,9 @@ class App:
         for t in list(self.tabs):
             if node in t.path.parents:
                 self.close_tab(t)
+        for p in list(self.popouts):
+            if node in p.tab.path.parents:
+                p.close()
         self.to_trash(node)
         if self.section and (self.section == node or node in self.section.parents):
             self.section = None
@@ -806,11 +891,59 @@ class App:
                 return i
         return None
 
+    # single click: this tab (or a new one, see the setting) - waits a moment in case it's a double-click
+    # double-click or long-press: new tab.  Ctrl+click / middle-click: new tab straight away.
+    LONG_PRESS_MS = 450
+    DOUBLE_CLICK_MS = 260
+
+    def cancel_click_jobs(self):
+        for job in ("press_job", "click_job"):
+            if getattr(self, job):
+                self.root.after_cancel(getattr(self, job))
+                setattr(self, job, None)
+
+    def on_page_press(self, e):
+        self.cancel_click_jobs()
+        self.long_pressed = False
+        i = self.page_at(e)
+        if i is not None:
+            self.press_job = self.root.after(self.LONG_PRESS_MS, lambda: self.on_long_press(i))
+
+    def on_long_press(self, i):
+        self.press_job = None
+        self.long_pressed = True
+        self.set_status("Opened in a new tab")
+        self.open_page(self.page_paths[i], new_tab=True)
+
     def on_page_click(self, e):
+        if self.press_job:
+            self.root.after_cancel(self.press_job)
+            self.press_job = None
+        if self.long_pressed:
+            self.long_pressed = False
+            return
         i = self.page_at(e)
         if i is None:
             return
-        self.open_page(self.page_paths[i], new_tab=bool(e.state & 0x0004))
+        path = self.page_paths[i]
+        if e.state & 0x0004:  # Ctrl
+            return self.open_page(path, new_tab=True)
+        if self.just_doubled:  # the release that ends a double-click
+            self.just_doubled = False
+            return
+        self.click_job = self.root.after(self.DOUBLE_CLICK_MS, lambda: self.single_click(path))
+
+    def single_click(self, path):
+        self.click_job = None
+        self.open_page(path, new_tab=self.click_new_tab.get())
+
+    def on_page_double(self, e):
+        self.cancel_click_jobs()
+        self.just_doubled = True
+        i = self.page_at(e)
+        if i is not None:
+            self.open_page(self.page_paths[i], new_tab=True)
+        return "break"
 
     def on_page_middle(self, e):
         i = self.page_at(e)
@@ -822,7 +955,27 @@ class App:
         if sel:
             self.open_page(self.page_paths[sel[0]], new_tab=new_tab)
 
+    def all_tabs(self):
+        return self.tabs + [p.tab for p in self.popouts]
+
+    def open_window(self, path: Path):
+        for p in self.popouts:
+            if p.tab.path == path:
+                p.focus()
+                return p.tab
+        for t in list(self.tabs):  # a page lives in one place at a time
+            if t.path == path:
+                self.close_tab(t)
+        p = PopOut(self, path)
+        self.popouts.append(p)
+        self.mark_current_page()
+        return p.tab
+
     def open_page(self, path: Path, new_tab=False):
+        for p in self.popouts:
+            if p.tab.path == path:
+                p.focus()
+                return p.tab
         for t in self.tabs:
             if t.path == path:
                 self.activate(t)
@@ -891,10 +1044,16 @@ class App:
         i = self.page_at(e)
         m = tk.Menu(self.root, tearoff=0, bg=PANEL_2, fg=TEXT, activebackground=SELECT, activeforeground=SEL_FG)
         m.add_command(label="New page  (Ctrl+N)", command=self.new_page)
+        m.add_checkbutton(label="Single click opens a new tab", variable=self.click_new_tab,
+                          selectcolor=ACCENT)
         if i is not None:
             self.pages.selection_clear(0, "end")
             self.pages.selection_set(i)
-            m.add_command(label="Open in new tab", command=lambda: self.open_page(self.page_paths[i], new_tab=True))
+            path = self.page_paths[i]
+            m.add_command(label="Open here", command=lambda: self.open_page(path))
+            m.add_command(label="Open in new tab   (double-click / hold)",
+                          command=lambda: self.open_page(path, new_tab=True))
+            m.add_command(label="Open in new window", command=lambda: self.open_window(path))
             m.add_separator()
             m.add_command(label="Rename  (F2)", command=self.rename_page)
             m.add_command(label="Delete", command=self.delete_page)
@@ -919,6 +1078,9 @@ class App:
         for t in list(self.tabs):
             if t.path == p:
                 self.close_tab(t)
+        for w in list(self.popouts):
+            if w.tab.path == p:
+                w.close()
         self.to_trash(p)
         self.refresh_pages()
 
@@ -936,7 +1098,7 @@ class App:
 
     # --------------------------------------------------------- lifecycle ---
     def save_all(self):
-        for t in self.tabs:
+        for t in self.all_tabs():
             if t.save_job:
                 self.root.after_cancel(t.save_job)
                 t.save_job = None
@@ -959,6 +1121,9 @@ class App:
         for t in self.tabs:
             if str(t.path) == act:
                 self.activate(t)
+        for p in self.s.get("windows", []):
+            if Path(p).exists():
+                self.open_window(Path(p))
         if not self.tabs and self.page_paths:
             self.open_page(self.page_paths[0])
 
@@ -998,6 +1163,8 @@ class App:
                 "font_size": self.font_size,
                 "section": str(self.section) if self.section else None,
                 "tabs": [str(t.path) for t in self.tabs],
+                "windows": [str(p.tab.path) for p in self.popouts],
+                "click_new_tab": self.click_new_tab.get(),
                 "active": str(self.active.path) if self.active else None,
                 "w_left": self.main.sash_coord(0)[0] if len(panes) > 1 else 230,
                 "w_mid": (self.main.sash_coord(1)[0] - self.main.sash_coord(0)[0]) if len(panes) > 2 else 210,
