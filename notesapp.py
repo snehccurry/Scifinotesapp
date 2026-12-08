@@ -53,6 +53,7 @@ apply_theme("dark")
 UI_FONT = ("Segoe UI", 10)
 UI_BOLD = ("Segoe UI Semibold", 10)
 MONO = "Cascadia Mono"
+INDENT = "    "  # one indent level, Python style
 
 
 def clean_name(name: str) -> str:
@@ -258,6 +259,9 @@ class PageTab:
         t.bind("<Control-z>", lambda e: self.safe(t.edit_undo))
         t.bind("<Control-y>", lambda e: self.safe(t.edit_redo))
         t.bind("<Return>", self.continue_bullet)
+        t.bind("<Tab>", self.tab)
+        t.bind("<Shift-Tab>", lambda e: self.shift_block(-1))
+        t.bind("<BackSpace>", self.backspace)
         # Tk's text widget has Emacs-style keys on these; let the app have them instead
         t.bind("<Control-n>", lambda e: app.new_page() or "break")
         t.bind("<Control-Tab>", lambda e: app.cycle(1))
@@ -344,21 +348,84 @@ class PageTab:
         return "break"
 
     def continue_bullet(self, _=None):
+        """Enter, Python style: keep the indent, indent one more level after a colon,
+        and carry bullets / numbered lists on to the next line."""
         t = self.text
+        if t.tag_ranges("sel"):
+            t.delete("sel.first", "sel.last")
         line = t.get("insert linestart", "insert lineend")
-        m = re.match(r"^(\s*)(• |- |\d+\. )", line)
-        if not m:
-            return None
-        if line.strip() in ("•", "-") or re.fullmatch(r"\s*\d+\.\s*", line):
-            t.delete("insert linestart", "insert lineend")  # empty bullet ends the list
-            return "break"
-        marker = m.group(2)
-        num = re.match(r"(\d+)\. ", marker)
-        if num:
-            marker = f"{int(num.group(1)) + 1}. "
-        t.insert("insert", "\n" + m.group(1) + marker)
+        before = t.get("insert linestart", "insert")
+        indent = re.match(r"[ \t]*", line).group(0)
+        if len(before) < len(indent):  # cursor inside the indent: don't grow it
+            indent = before
+        extra = INDENT if before.rstrip().endswith(":") else ""
+        m = re.match(r"^([ \t]*)(• |- |\d+\. )", line)
+        marker = ""
+        if m and len(before) >= len(m.group(0)):
+            if line.strip() in ("•", "-") or re.fullmatch(r"[ \t]*\d+\.[ \t]*", line):
+                t.delete("insert linestart", "insert lineend")  # empty bullet ends the list
+                return "break"
+            marker = m.group(2)
+            num = re.match(r"(\d+)\. ", marker)
+            if num:
+                marker = "1. " if extra else f"{int(num.group(1)) + 1}. "
+        # trailing spaces left behind on the line you leave are dropped
+        rest = t.get("insert", "insert lineend")
+        trimmed = before.rstrip(" \t") if before.strip() else before
+        t.delete("insert linestart", "insert lineend")
+        t.insert("insert", trimmed + "\n" + indent + extra + marker)
+        t.mark_set("keep", "insert")
+        t.insert("insert", rest.lstrip(" \t"))
+        t.mark_set("insert", "keep")
         t.see("insert")
         return "break"
+
+    def tab(self, _=None):
+        t = self.text
+        if t.tag_ranges("sel") and t.index("sel.first linestart") != t.index("sel.last linestart"):
+            return self.shift_block(1)
+        col = int(t.index("insert").split(".")[1])
+        t.insert("insert", " " * (len(INDENT) - col % len(INDENT)))
+        return "break"
+
+    def shift_block(self, d):
+        """Indent (d=1) or dedent (d=-1) the current line or every selected line."""
+        t = self.text
+        if t.tag_ranges("sel"):
+            first = int(t.index("sel.first").split(".")[0])
+            last_idx = t.index("sel.last")
+            last = int(last_idx.split(".")[0])
+            if last_idx.endswith(".0") and last > first:
+                last -= 1
+        else:
+            first = last = int(t.index("insert").split(".")[0])
+        t.edit_separator()
+        for n in range(first, last + 1):
+            if d > 0:
+                t.insert(f"{n}.0", INDENT)
+            else:
+                lead = re.match(r" {0,%d}" % len(INDENT), t.get(f"{n}.0", f"{n}.end")).group(0)
+                if t.get(f"{n}.0") == "\t":
+                    lead = "\t"
+                if lead:
+                    t.delete(f"{n}.0", f"{n}.{len(lead)}")
+        t.edit_separator()
+        if first != last:
+            t.tag_remove("sel", "1.0", "end")
+            t.tag_add("sel", f"{first}.0", f"{last}.end")
+        return "break"
+
+    def backspace(self, _=None):
+        """In the leading spaces, Backspace removes a whole indent level."""
+        t = self.text
+        if t.tag_ranges("sel"):
+            return None
+        before = t.get("insert linestart", "insert")
+        if before and set(before) == {" "}:
+            n = len(before) % len(INDENT) or len(INDENT)
+            t.delete(f"insert-{n}c", "insert")
+            return "break"
+        return None
 
     # -- saving
     def on_modified(self, _=None):

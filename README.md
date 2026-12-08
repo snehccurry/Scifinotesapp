@@ -26,6 +26,8 @@
 | Keys | Does |
 | --- | --- |
 | Alt+Up / Alt+Down | Move the current line (or selected lines) up or down |
+| Enter | Keeps your indent; after a line ending in `:` it indents one more level, like Python |
+| Tab / Shift+Tab | Indent / dedent (the whole selection too); Backspace in the indent removes a level |
 | Ctrl+D | Stamp the date and time |
 | Ctrl+. | Turn a bullet on or off for the line (Enter continues bullets and numbered lists) |
 | Ctrl+N | New page in the current section |
