@@ -106,6 +106,8 @@ def first_run():
         "• Pin keeps the window on top of your video or slides.\n\n"
         "Keys\n"
         "  Alt+Up / Alt+Down     move the current line up or down\n"
+        "  Enter after a colon   indents the next line (Python style)\n"
+        "  Tab / Shift+Tab       indent / dedent\n"
         "  Ctrl+D                stamp the date and time\n"
         "  Ctrl+.                toggle a bullet on the line\n"
         "  Ctrl+N                new page      Ctrl+W  close tab\n"
