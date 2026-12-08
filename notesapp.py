@@ -32,10 +32,11 @@ THEMES = {
         ACCENT_DIM="#1a8a99", TEXT="#bff8ff", MUTED="#5f8a96", SELECT="#14506a", SEL_FG="#ffffff",
         SEG_LO="#0d5866", SEG_HOT="#e6fdff", SEG_HOVER="#1d3d4d", DANGER="#ff6b81",
     ),
-    "light": dict(
-        BG="#f3f8fb", PANEL="#e6eff4", PANEL_2="#dbe7ee", LINE="#c2d4de", ACCENT="#0a8fa3",
-        ACCENT_DIM="#62b6c3", TEXT="#10303c", MUTED="#67838f", SELECT="#bde6ee", SEL_FG="#06222b",
-        SEG_LO="#9fd6df", SEG_HOT="#05606e", SEG_HOVER="#aac3cf", DANGER="#d6334f",
+    # smoky tinted glass: meant to run see-through, so whatever's behind shows with a dark tint
+    "glass": dict(
+        BG="#0e1a23", PANEL="#0c161e", PANEL_2="#112029", LINE="#24404e", ACCENT="#8af7ff",
+        ACCENT_DIM="#3aa7b6", TEXT="#f0fdff", MUTED="#93b4bf", SELECT="#2f6b80", SEL_FG="#ffffff",
+        SEG_LO="#2a6f7d", SEG_HOT="#ffffff", SEG_HOVER="#36566a", DANGER="#ff7a8f",
     ),
 }
 THEME = "dark"
@@ -464,7 +465,7 @@ class App:
         self.status.pack(side="left", padx=16)
 
         self.button(top, "A+", lambda: self.zoom(1), bg=BG).pack(side="right")
-        self.button(top, "◐ Light mode" if THEME == "dark" else "◑ Dark mode", self.toggle_theme, bg=BG).pack(side="right")
+        self.button(top, "◇ Glass mode" if THEME == "dark" else "◆ Dark mode", self.toggle_theme, bg=BG).pack(side="right")
         self.button(top, "A−", lambda: self.zoom(-1), bg=BG).pack(side="right")
         self.pin_btn = self.button(top, "", self.toggle_pin, bg=BG)
         self.pin_btn.pack(side="right", padx=(0, 6))
@@ -894,7 +895,15 @@ class App:
 
     def toggle_theme(self):
         """Rebuild the whole window in the other palette, keeping tabs and layout."""
-        self.s["theme"] = "light" if THEME == "dark" else "dark"
+        going_glass = THEME == "dark"
+        self.s["theme"] = "glass" if going_glass else "dark"
+        # glass only looks like glass when you can see through it
+        if going_glass:
+            self.s["opacity_solid"] = round(self.alpha.get())
+            self.alpha.set(min(self.alpha.get(), 72))
+        else:
+            self.alpha.set(self.s.get("opacity_solid", 88))
+        self.apply_alpha()
         self.save_state()
         root = self.root
         for w in root.winfo_children():
@@ -923,6 +932,7 @@ class App:
                 "w_left": self.main.sash_coord(0)[0] if len(panes) > 1 else 230,
                 "w_mid": (self.main.sash_coord(1)[0] - self.main.sash_coord(0)[0]) if len(panes) > 2 else 210,
                 "theme": self.s.get("theme", THEME),
+                "opacity_solid": self.s.get("opacity_solid", 88),
             }
             self.s.update(s)
             SETTINGS_FILE.write_text(json.dumps(s, indent=2), encoding="utf-8")
@@ -946,7 +956,7 @@ def title_bar(root: tk.Tk):
             v = ctypes.c_int(value)
             return dwm(hwnd, attr, ctypes.byref(v), ctypes.sizeof(v))
 
-        dark = 1 if THEME == "dark" else 0
+        dark = 1
         if put(20, dark) != 0:  # DWMWA_USE_IMMERSIVE_DARK_MODE (older builds use 19)
             put(19, dark)
 
