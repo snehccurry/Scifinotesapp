@@ -909,6 +909,36 @@ class App:
         self.root.destroy()
 
 
+def dark_title_bar(root: tk.Tk):
+    """Paint the Windows title bar to match the app (Windows 10 20H1+ dark, Windows 11 exact colour)."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        root.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(root.winfo_id()) or root.winfo_id()
+        dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        dwm.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+
+        def put(attr, value):
+            v = ctypes.c_int(value)
+            return dwm(hwnd, attr, ctypes.byref(v), ctypes.sizeof(v))
+
+        if put(20, 1) != 0:  # DWMWA_USE_IMMERSIVE_DARK_MODE (older builds use 19)
+            put(19, 1)
+
+        def colorref(hex_color):  # #rrggbb -> 0x00bbggrr
+            r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+            return (b << 16) | (g << 8) | r
+
+        put(35, colorref(BG))      # DWMWA_CAPTION_COLOR (Windows 11)
+        put(36, colorref(ACCENT))  # DWMWA_TEXT_COLOR
+        put(34, colorref(LINE))    # DWMWA_BORDER_COLOR
+    except Exception:
+        pass
+
+
 def main():
     if sys.platform == "win32":
         try:
@@ -921,6 +951,7 @@ def main():
     first_run()
     root = tk.Tk()
     App(root)
+    dark_title_bar(root)
     root.mainloop()
 
 
