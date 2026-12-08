@@ -14,7 +14,7 @@
 
 ## What you get
 
-<img src="docs/images/01-notebooks.webp" width="900" alt="Sci-fi Notes in dark mode: notebooks Physics, Computer Science and Ideas on the left, the Waves section's pages in the middle, and an open page called Simple harmonic motion with indented notes, in one of three tabs">
+<img src="docs/images/01-notebooks.webp" width="900" alt="Sci-fi Notes in dark mode at 85% over a Waves and Oscillations lecture slide: notebooks Physics, Computer Science and Ideas on the left, the Waves section's pages in the middle, and an open page called Simple harmonic motion with indented notes, in one of three tabs">
 
 - **Notebooks → sections → pages.** Notebooks and their sections (chapters) sit on the left, the section's pages next to them, the page you're writing on the right.
 - **Tabs.** Click a page to open it. Ctrl+click or middle-click opens it in a new tab, so you can keep several pages open at once.
@@ -28,7 +28,7 @@
 
 **Glass mode** turns the window into smoky tinted glass: the slide or video behind shows through and your notes stay readable. Press **Pin on top** to keep the window above it while you watch. **Dark mode** brings back the solid look and your old opacity.
 
-<img src="docs/images/03-opacity.webp" width="640" alt="The opacity meter: an eye icon, a row of rising cyan bars lit up to 80 percent, and the label CLEAR">
+<img src="docs/images/03-opacity.webp" width="640" alt="The opacity meter at 80 percent: an eye icon, a row of rising cyan bars and the label CLEAR, with the slide faintly showing through">
 
 Set how see-through it is with the opacity meter at the top: drag it, scroll on it, or double-click it to flip between solid and see-through.
 
@@ -65,7 +65,7 @@ Or double-click **`Sci-fi Notes.bat`** to start it without a console window.
 
 ### Build a standalone .exe
 
-Double-click **`build_exe.bat`** to get `dist\SciFiNotes.exe`, which runs on Windows without Python. It makes a private `.venv-build` folder, installs [PyInstaller](https://pyinstaller.org/) and Pillow there (not into your main Python), draws the icon and builds `dist\SciFiNotes.exe`.
+Double-click **`build_exe.bat`** to get `dist\SciFiNotes.exe`, which runs on Windows without Python. It makes a private `.venv-build` folder, installs [PyInstaller](https://pyinstaller.org/) and Pillow there (not into your main Python) and draws the icon first.
 
 ### Keep notes somewhere else
 
