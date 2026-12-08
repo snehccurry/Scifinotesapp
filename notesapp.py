@@ -100,7 +100,8 @@ def first_run():
     (sec / "Welcome.txt").write_text(
         "Welcome to Sci-fi Notes.\n\n"
         "• Notebooks on the left hold sections (chapters). Pages of a section are listed next to them.\n"
-        "• Click a page to open it here. Ctrl+click or middle-click opens it in a new tab.\n"
+        "• Click a page to open it here. Double-click or hold the click for a new tab.\n"
+        "  Right-click a page to open it in a new window.\n"
         "• Drag (or scroll on) the opacity meter at the top to see through the window.\n"
         "  Double-click it to flip between solid and see-through.\n"
         "• Pin keeps the window on top of your video or slides.\n\n"
