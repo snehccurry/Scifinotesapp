@@ -34,7 +34,6 @@ ACCENT = "#3ff0ff"
 ACCENT_DIM = "#1a8a99"
 TEXT = "#bff8ff"
 MUTED = "#5f8a96"
-CURLINE = "#0f2230"
 SELECT = "#14506a"
 UI_FONT = ("Segoe UI", 10)
 UI_BOLD = ("Segoe UI Semibold", 10)
@@ -229,8 +228,6 @@ class PageTab:
         self.text.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.text.pack(side="left", fill="both", expand=True)
-        self.text.tag_configure("curline", background=CURLINE)
-        self.text.tag_lower("curline")
         self.text.insert("1.0", path.read_text(encoding="utf-8", errors="replace"))
         self.text.edit_reset()
         self.text.edit_modified(False)
@@ -238,8 +235,6 @@ class PageTab:
 
         t = self.text
         t.bind("<<Modified>>", self.on_modified)
-        for ev in ("<KeyRelease>", "<ButtonRelease-1>", "<FocusIn>"):
-            t.bind(ev, self.highlight_line, add="+")
         t.bind("<Alt-Up>", lambda e: self.move_line(-1))
         t.bind("<Alt-Down>", lambda e: self.move_line(1))
         t.bind("<Control-d>", self.insert_stamp)
@@ -285,10 +280,6 @@ class PageTab:
         self.tab_label.configure(bg=bg, fg=fg)
         self.close_btn.configure(bg=bg, fg=fg)
 
-    def highlight_line(self, _=None):
-        self.text.tag_remove("curline", "1.0", "end")
-        self.text.tag_add("curline", "insert linestart", "insert lineend+1c")
-
     # -- editing
     def move_line(self, direction):
         t = self.text
@@ -322,7 +313,6 @@ class PageTab:
             t.tag_add("sel", f"{nf}.0", f"{nl}.end")
         t.mark_set("insert", f"{cur + direction}.{col}")
         t.see("insert")
-        self.highlight_line()
         return "break"
 
     def insert_stamp(self, _=None):
@@ -778,7 +768,6 @@ class App:
         tab.set_active(True)
         tab.frame.pack(fill="both", expand=True)
         tab.text.focus_set()
-        tab.highlight_line()
         if tab.path.parent != self.section and self.tree.exists(str(tab.path.parent)):
             self.tree.selection_set(str(tab.path.parent))
             self.tree.see(str(tab.path.parent))

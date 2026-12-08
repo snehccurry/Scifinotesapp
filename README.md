@@ -15,7 +15,7 @@
 - **Notebooks → sections → pages.** Notebooks and their sections (chapters) sit on the left, the section's pages next to them, the page you're writing on the right.
 - **Tabs.** Click a page to open it. Ctrl+click or middle-click opens it in a new tab, so you can keep several pages open at once.
 - **See through it.** Drag or scroll on the neon opacity meter (15–100%) and write over a video or slide deck. Double-click it to flip between solid and see-through. **Pin on top** keeps the window above them.
-- **A real editor.** Move around the lines with the arrow keys and the mouse, edit anything, undo and redo. The line you're on is highlighted.
+- **A real editor.** Move around the lines with the arrow keys and the mouse, edit anything, undo and redo.
 - **Saves itself.** Every page is a plain `.txt` file in `Documents\SciFiNotes\<notebook>\<section>\`, so your notes stay readable without the app.
 - **Deleting is safe.** Deleted pages, sections and notebooks go to `Documents\SciFiNotes\.trash`, not away for good.
 - **Remembers where you were.** Open tabs, opacity, window size and text size come back next time.
