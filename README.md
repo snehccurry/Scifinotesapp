@@ -4,42 +4,41 @@
 
 <p><strong>Notes with a little atmosphere.</strong></p>
 
-<p>Take dated notes per subject in a see-through console that sits over whatever you're watching or reading.</p>
+<p>A see-through notebook that floats over whatever you're watching or reading. Notebooks, chapters and pages like OneNote, with tabs and an opacity slider.</p>
 
-<img src="docs/images/01-notes.webp" width="900" alt="Sci-fi Notes in a translucent Command Prompt window: cyan text reading 'Topic: basics' and three notes about UI and UX, over a design tutorial playing behind it">
+<img src="docs/images/01-notes.webp" width="900" alt="Sci-fi Notes in a translucent window, cyan text over a design tutorial playing behind it">
 
 </div>
 
 ## What you get
 
-- **One file per subject, created for you.** Type a subject such as `ENG` and your notes go to `ENG.txt` in your Documents folder. Next time, the same subject adds to the same file.
-- **Notes you can find again.** Every session starts with the date, the subject and a topic, so you can trace back what you wrote and when.
-- **Notes on top of the lesson.** Make the console translucent and keep writing over a video or a slide deck without switching windows.
-- **Nothing to install.** One Python file and the standard library.
+- **Notebooks → sections → pages.** Notebooks and their sections (chapters) sit on the left, the section's pages next to them, the page you're writing on the right.
+- **Tabs.** Click a page to open it. Ctrl+click or middle-click opens it in a new tab, so you can keep several pages open at once.
+- **See through it.** Drag or scroll on the neon opacity meter (15–100%) and write over a video or slide deck. Double-click it to flip between solid and see-through. **Pin on top** keeps the window above them.
+- **A real editor.** Move around the lines with the arrow keys and the mouse, edit anything, undo and redo. The line you're on is highlighted.
+- **Saves itself.** Every page is a plain `.txt` file in `Documents\SciFiNotes\<notebook>\<section>\`, so your notes stay readable without the app.
+- **Deleting is safe.** Deleted pages, sections and notebooks go to `Documents\SciFiNotes\.trash`, not away for good.
+- **Remembers where you were.** Open tabs, opacity, window size and text size come back next time.
 
-## How it works
+## Keys
 
-1. Run the app. The console text turns cyan.
-2. Enter a **subject**. If `Documents\<subject>.txt` exists, notes are added to it; otherwise it is created.
-3. Enter a **topic**, then type one note per line and press Enter after each.
-4. At the start of every hour the app writes the date again and asks for a new topic.
-5. Press Ctrl+C when you're done. The notes are written to the file as the app exits.
+| Keys | Does |
+| --- | --- |
+| Alt+Up / Alt+Down | Move the current line (or selected lines) up or down |
+| Ctrl+D | Stamp the date and time |
+| Ctrl+. | Turn a bullet on or off for the line (Enter continues bullets and numbered lists) |
+| Ctrl+N | New page in the current section |
+| Ctrl+W | Close the tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+Shift+= / Ctrl+Shift+- | More / less opaque |
+| Ctrl+= / Ctrl+- | Bigger / smaller text |
+| F2 | Rename the selected notebook, section or page |
 
-A session in the file looks like this:
-
-```text
-Date: 03/14/2026
-subject: ENG
-Topic: basics
-Note: Intro to UIUX
-UI stands for user interface
-```
-
-Change the console's opacity with **Ctrl+Shift+Plus** and **Ctrl+Shift+Minus** (a feature of the Windows console window).
+Right-click notebooks, sections and pages for rename, delete and more. **Import .txt** brings old text files (such as notes from the first version of this app in your Documents folder) in as pages.
 
 ## Run it
 
-Windows only: the app uses `cmd` to set the colour and writes to `C:\Users\<you>\Documents`.
+You need Python 3.9 or later for Windows (the installer from [python.org](https://www.python.org/downloads/) includes tkinter). Nothing else to install.
 
 ```powershell
 git clone https://github.com/snehccurry/Scifinotesapp.git
@@ -47,11 +46,23 @@ cd Scifinotesapp
 python notesapp.py
 ```
 
-To save somewhere else, change `path_documents` near the top of [`notesapp.py`](notesapp.py).
+Or double-click **`Sci-fi Notes.bat`** to start it without a console window.
+
+### Build a standalone .exe
+
+Double-click **`build_exe.bat`**. It installs [PyInstaller](https://pyinstaller.org/) and builds `dist\SciFiNotes.exe`, which runs on Windows machines without Python.
+
+### Keep notes somewhere else
+
+Set the `SCIFINOTES_HOME` environment variable to a folder before starting the app, for example a synced OneDrive folder:
+
+```powershell
+$env:SCIFINOTES_HOME = "D:\Notes"; python notesapp.py
+```
 
 ## Tech stack
 
-Python (standard library only) in the Windows console.
+Python standard library only: tkinter for the window, plain text files for storage.
 
 ## Credits
 
