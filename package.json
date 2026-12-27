@@ -1,0 +1,44 @@
+{
+  "name": "scifi-notes",
+  "private": true,
+  "version": "2.0.0-dev.1",
+  "license": "MIT",
+  "type": "module",
+  "description": "A see-through notebook that floats over whatever you're watching.",
+  "scripts": {
+    "dev": "vite --port 5177 --strictPort",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "build:web": "tsc --noEmit && vite build",
+    "build:exe": "cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml",
+    "build": "npm run build:web && npm run build:exe",
+    "test:store": "cargo test --manifest-path src-tauri/Cargo.toml -p scifi-store -- --test-threads=2",
+    "test:e2e": "playwright test",
+    "shots": "node tools/shots.mjs"
+  },
+  "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.5",
+    "@preact/signals": "2.12.0",
+    "@tauri-apps/api": "2.13.0",
+    "@tiptap/core": "3.35.3",
+    "@tiptap/pm": "3.35.3",
+    "@tiptap/starter-kit": "3.35.3",
+    "markdown-it": "15.2.2",
+    "prosemirror-markdown": "1.14.3",
+    "preact": "11.3.0",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/three": "0.188.0",
+    "happy-dom": "21.0.4",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

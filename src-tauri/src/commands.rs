@@ -1,0 +1,196 @@
+//! What the web side may ask for. Every reference is checked by the store before it becomes a path.
+
+use crate::windows;
+use crate::App;
+use scifi_store::store::{Kind, Moved, NotebookNode, PageDoc, PageMeta, Saved};
+use scifi_store::trash::TrashItem;
+use scifi_store::{history::Version, history::VersionText, transfer::FileInfo, Result, Store, StoreError};
+use serde_json::{Map, Value};
+use std::collections::HashMap;
+use std::sync::MutexGuard;
+use tauri::ipc::{InvokeBody, Request};
+use tauri::{AppHandle, State};
+
+type S<'a> = State<'a, App>;
+
+impl App {
+    pub fn store(&self) -> MutexGuard<'_, Store> {
+        self.store.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Info {
+    version: String,
+    notes_folder: String,
+    first_run: bool,
+}
+
+#[tauri::command(async)]
+pub fn app_info(app: AppHandle, s: S) -> Info {
+    let folder = s.store().root().to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    Info { version: app.package_info().version.to_string(), notes_folder: folder, first_run: s.first_run }
+}
+
+#[tauri::command(async)]
+pub fn settings_get(s: S) -> crate::settings::Settings {
+    s.settings().clone()
+}
+
+#[tauri::command(async)]
+pub fn settings_set(app: AppHandle, patch: Map<String, Value>) {
+    windows::change_settings(&app, |old| old.merge(patch));
+}
+
+#[tauri::command(async)]
+pub fn tree(s: S) -> Vec<NotebookNode> {
+    s.store().tree()
+}
+#[tauri::command(async)]
+pub fn peek(s: S, section: &str) -> Result<HashMap<String, String>> {
+    s.store().peek(section)
+}
+#[tauri::command(async)]
+pub fn create_notebook(s: S, title: &str) -> Result<String> {
+    s.store().create_notebook(title)
+}
+#[tauri::command(async)]
+pub fn create_section(s: S, notebook: &str, title: &str) -> Result<String> {
+    s.store().create_section(notebook, title)
+}
+#[tauri::command(async)]
+pub fn create_page(s: S, section: &str, title: &str, kind: &str, text: &str) -> Result<PageMeta> {
+    s.store().create_page(section, title, if kind == "plain" { Kind::Plain } else { Kind::Rich }, text)
+}
+#[tauri::command(async)]
+pub fn copy_page(s: S, page: &str, section: &str) -> Result<PageMeta> {
+    s.store().copy_page(page, section)
+}
+#[tauri::command(async)]
+pub fn make_rich(app: AppHandle, s: S, page: &str, md: &str) -> Result<PageMeta> {
+    let p = s.store().make_rich(page, md)?;
+    windows::follow(&app, page, &p.r);
+    Ok(p)
+}
+#[tauri::command(async)]
+pub fn read_page(s: S, page: &str) -> Result<PageDoc> {
+    s.store().read_page(page)
+}
+#[tauri::command(async)]
+pub fn save_page(s: S, page: &str, text: &str, base: Option<String>, keep: bool) -> Result<Saved> {
+    s.store().save_page(page, text, base.as_deref(), keep)
+}
+#[tauri::command(async)]
+pub fn ensure_id(s: S, page: &str) -> Result<String> {
+    s.store().ensure_id(page)
+}
+#[tauri::command(async)]
+pub fn rename(app: AppHandle, s: S, node: &str, title: &str) -> Result<Moved> {
+    let m = s.store().rename(node, title)?;
+    windows::follow(&app, &m.from, &m.to);
+    Ok(m)
+}
+#[tauri::command(async)]
+pub fn move_to(app: AppHandle, s: S, node: &str, parent: &str, index: Option<usize>) -> Result<Moved> {
+    let m = s.store().move_to(node, parent, index)?;
+    windows::follow(&app, &m.from, &m.to);
+    Ok(m)
+}
+#[tauri::command(async)]
+pub fn set_order(s: S, parent: &str, names: Vec<String>) -> Result<()> {
+    s.store().set_order(parent, names)
+}
+#[tauri::command(async)]
+pub fn set_color(s: S, node: &str, color: Option<String>) -> Result<()> {
+    s.store().set_color(node, color)
+}
+#[tauri::command(async)]
+pub fn trash(s: S, node: &str) -> Result<TrashItem> {
+    s.store().trash(node)
+}
+#[tauri::command(async)]
+pub fn trash_list(s: S) -> Vec<TrashItem> {
+    s.store().trash_list()
+}
+#[tauri::command(async)]
+pub fn trash_restore(s: S, id: &str) -> Result<String> {
+    s.store().trash_restore(id)
+}
+#[tauri::command(async)]
+pub fn trash_delete(s: S, id: &str) -> Result<()> {
+    s.store().trash_delete(id)
+}
+#[tauri::command(async)]
+pub fn history(s: S, page: &str) -> Result<Vec<Version>> {
+    s.store().history(page)
+}
+#[tauri::command(async)]
+pub fn history_read(s: S, page: &str, id: &str) -> Result<VersionText> {
+    s.store().history_read(page, id)
+}
+#[tauri::command(async)]
+pub fn files(s: S, page: &str) -> Result<Vec<FileInfo>> {
+    s.store().files(page)
+}
+
+// File contents travel as raw bytes, with the names beside them in (escaped) headers.
+fn raw<'a>(r: &'a Request<'_>) -> Result<&'a [u8]> {
+    match r.body() {
+        InvokeBody::Raw(b) => Ok(b),
+        _ => Err(StoreError::bad("Expected the bytes of a file.")),
+    }
+}
+fn head(r: &Request<'_>, name: &str) -> Result<String> {
+    let v = r.headers().get(name).and_then(|v| v.to_str().ok()).and_then(crate::media::unescape);
+    v.ok_or_else(|| StoreError::bad(format!("Missing {name}.")))
+}
+
+#[tauri::command(async)]
+pub fn write_file(s: S, request: Request<'_>) -> Result<FileInfo> {
+    let (page, name) = (head(&request, "x-page")?, head(&request, "x-name")?);
+    s.store().write_file(&page, &name, raw(&request)?, head(&request, "x-replace")? == "1")
+}
+#[tauri::command(async)]
+pub fn import_begin(s: S, page: &str, name: &str) -> Result<String> {
+    s.store().import_begin(page, name)
+}
+#[tauri::command(async)]
+pub fn import_chunk(s: S, request: Request<'_>) -> Result<u64> {
+    let at = head(&request, "x-offset")?.parse().map_err(|_| StoreError::bad("Bad offset."))?;
+    s.store().import_chunk(&head(&request, "x-import")?, at, raw(&request)?)
+}
+#[tauri::command(async)]
+pub fn import_finish(s: S, id: &str) -> Result<FileInfo> {
+    s.store().import_finish(id)
+}
+#[tauri::command(async)]
+pub fn import_cancel(s: S, id: &str) {
+    s.store().import_cancel(id)
+}
+
+/// Show something in File Explorer. Only things inside the notes folder can be named.
+#[tauri::command(async)]
+pub fn reveal(s: S, node: &str) -> Result<()> {
+    let p = s.store().path(node)?;
+    if !p.exists() {
+        return Err(StoreError::missing("That is no longer there."));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let shown = p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+        std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{shown}\"")).spawn()?;
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn open_page_window(app: AppHandle, s: S, page: &str) -> Result<()> {
+    s.store().page_meta(page)?;
+    windows::open_page(&app, page, None).map_err(|e| StoreError::io(e.to_string()))
+}
+#[tauri::command(async)]
+pub fn focus_page_window(app: AppHandle, page: &str) -> bool {
+    windows::focus_page(&app, page)
+}

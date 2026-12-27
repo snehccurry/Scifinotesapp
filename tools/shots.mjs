@@ -1,0 +1,140 @@
+// Pictures of every main screen.
+//
+//   npm run shots                  the built interface over a drawn slide, headless: nothing opens on the screen
+//   npm run shots -- --real        the real window over a real slide, plus the check that the glass is see-through
+//   npm run shots -- [--real] ghost    only the pictures whose name contains "ghost"
+//
+// They are saved in shots/ (or SCIFI_SHOTS). All notes in them are made up (src/dev/sample.ts).
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const out = process.env.SCIFI_SHOTS ?? path.join(repo, 'shots');
+const real = process.argv.includes('--real'), only = process.argv.slice(2).find((a) => !a.startsWith('--'));
+fs.mkdirSync(out, { recursive: true });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const page = (p, title) => p.locator('.row.is-page', { hasText: title }).click();
+const RICH = 'Wave equation';
+
+/** name, width, height, look, opacity, slide, what to do first. A new screen gets a line here. */
+const SCREENS = [
+  ['dark', 1160, 740, 'dark', 88, 'light'],
+  ['glass', 1160, 740, 'glass', 72, 'light', (p) => page(p, RICH)],
+  ['glass-on-dark', 1160, 740, 'glass', 72, 'dark'],
+  ['ghost', 1160, 740, 'glass', 37, 'light', (p) => page(p, RICH)],
+  ['solid', 1160, 740, 'dark', 100, 'light', (p) => page(p, RICH)],
+  ['medium', 820, 620, 'glass', 72, 'light', (p) => page(p, RICH)],
+  ['small', 460, 560, 'glass', 72, 'light'],
+  ['small-drawer', 460, 560, 'dark', 88, 'light', (p) => p.getByRole('button', { name: /Show or hide/ }).click()],
+  ['smallest', 360, 320, 'glass', 72, 'light'],
+  ['palette', 1160, 740, 'dark', 88, 'light', async (p) => { await p.keyboard.press('Control+k'); await p.keyboard.type('wa'); }],
+  ['settings', 900, 700, 'glass', 72, 'light', (p) => p.keyboard.press('Control+,')],
+  ['shortcuts', 1160, 740, 'dark', 88, 'light', (p) => p.keyboard.press('F1')],
+  ['menu', 1160, 740, 'glass', 72, 'light', (p) => p.locator('.row.is-section', { hasText: 'Waves' }).click({ button: 'right' })],
+  ['empty', 1160, 740, 'dark', 88, 'light', (p) => p.keyboard.press('Control+w')],
+].filter(([name]) => !only || name.includes(only));
+
+const problems = [];
+const listen = (p, name) => {
+  p.on('console', (m) => m.type() === 'error' && problems.push(`${name}: ${m.text()}`));
+  p.on('pageerror', (e) => problems.push(`${name}: ${e}`));
+};
+
+async function headless() {
+  const { chromium } = await import('@playwright/test');
+  const { preview } = await import('vite');
+  const server = await preview({ root: repo, preview: { port: 5178, host: '127.0.0.1' }, logLevel: 'error' });
+  const browser = await chromium.launch();
+  const slide = (dark) => `<style>body{margin:0;background:${dark ? '#0c1016' : '#fff'};color:${dark ? '#ebf0f4' : '#111418'};font:600 58px 'Segoe UI'}p{margin:60px 40px 0}small{font:300 27px 'Segoe UI';position:fixed;left:40px;bottom:34px}</style>
+    <p>Waves &amp; Oscillations</p><svg width="1400" height="420"><path fill="none" stroke="#c2410c" stroke-width="9" d="M${Array.from({ length: 350 }, (_, i) => `${i * 4} ${210 + 150 * Math.exp(-i / 200) * Math.sin(i / 16)}`).join('L')}"/></svg><small>Every oscillation loses a little energy each cycle</small>`;
+  for (const [name, width, height, look, opacity, behind, act] of SCREENS) {
+    const ctx = await browser.newContext({ viewport: { width, height } });
+    const p = await ctx.newPage();
+    listen(p, name);
+    await p.goto(`http://127.0.0.1:5178/?${new URLSearchParams({ look, opacity: String(opacity) })}`);
+    await p.waitForSelector('.shell');
+    await act?.(p);
+    await sleep(400);
+    const front = await p.screenshot({ omitBackground: true });
+    const q = await ctx.newPage();
+    await q.setContent(slide(behind === 'dark'));
+    await q.evaluate((src) => {
+      const i = new Image();
+      i.src = src;
+      i.style.cssText = 'position:fixed;inset:0';
+      document.body.append(i);
+      return i.decode();
+    }, `data:image/png;base64,${front.toString('base64')}`);
+    await q.screenshot({ path: path.join(out, `${name}.png`) });
+    await ctx.close();
+  }
+  await browser.close();
+  await server.close();
+}
+
+/** The sample notes as real files. */
+async function notes(home) {
+  const { fill } = await import('../src/dev/sample.ts');
+  const clean = (t) => t.replace(/[\\/:*?"<>|]/g, '').trim();
+  const add = (dir, key, name, value) => {
+    const f = path.join(home, dir, '.scifi.json');
+    const m = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : { v: 1 };
+    m[key] = { ...m[key], [name]: value };
+    fs.writeFileSync(f, JSON.stringify(m));
+  };
+  const folder = async (ref) => { fs.mkdirSync(path.join(home, ref)); await sleep(15); return ref; };
+  await fill({
+    createNotebook: folder,
+    createSection: (nb, title) => folder(`${nb}/${title}`),
+    setColor: async (ref, color) => add(path.dirname(ref), 'colors', path.basename(ref), color),
+    createPage: async (section, title, kind, text) => {
+      const name = clean(title), ref = `${section}/${name}${kind === 'plain' ? '.txt' : ''}`;
+      if (name !== title) add(section, 'titles', path.basename(ref), title);
+      if (kind === 'rich') fs.mkdirSync(path.join(home, ref));
+      fs.writeFileSync(path.join(home, kind === 'rich' ? `${ref}/page.md` : ref), text);
+      await sleep(15);
+      return { ref };
+    },
+  });
+}
+
+async function inWindow() {
+  const { launch, throwaway } = await import('./launch.mjs');
+  const { slide } = await import('./screen.mjs');
+  const X = 60, Y = 60, home = throwaway('notes');
+  await notes(home);
+  for (const [name, w, h, look, opacity, behind, act] of SCREENS) {
+    const back = await slide([X, Y, w, h], behind);
+    // Pinned, so it opens above the slide.
+    const run = await launch({ home, settings: { look, opacity, pinned: true, bounds: { x: X, y: Y, w, h } } });
+    try {
+      listen(run.page, name);
+      await act?.(run.page);
+      await sleep(500);
+      await back.grab(path.join(out, `real-${name}.png`));
+      if (name === 'glass' || name === 'ghost') {
+        // The empty part of the page over pure magenta: the colour must come through by exactly what the meter says.
+        await back.kind('magenta');
+        await sleep(300);
+        const [r, g] = await back.grab(path.join(out, 'check.png'));
+        fs.rmSync(path.join(out, 'check.png'));
+        const through = Math.round(((r - g) / 255) * 100);
+        const ok = Math.abs(through - (100 - opacity)) <= 6;
+        console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${through} % of the slide comes through with the meter at ${opacity} %`);
+        if (!ok) problems.push(`${name}: the glass is not see-through as the meter says`);
+      }
+    } finally {
+      await run.close();
+      await back.close();
+    }
+  }
+}
+
+await (real ? inWindow() : headless());
+console.log(`${SCREENS.length} pictures in ${out}`);
+if (problems.length) {
+  console.error(problems.join('\n'));
+  process.exitCode = 1;
+}

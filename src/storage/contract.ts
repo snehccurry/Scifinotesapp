@@ -1,0 +1,116 @@
+// What every Storage must do. Run on MemoryStorage by vitest and on the real app by Playwright,
+// so the test double cannot drift away from the real folder.
+import type { Storage } from './types';
+import { StoreError } from './types';
+
+const same = (a: unknown, b: unknown, what: string) => {
+  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
+};
+const fails = async (p: Promise<unknown>, code: string, what: string) => {
+  const e = await p.then(() => null, (x) => x);
+  if (!(e instanceof StoreError) || e.code !== code) throw new Error(`${what}: expected ${code}, got ${e?.code ?? e ?? 'success'}`);
+  return e;
+};
+
+export interface ContractCase { name: string; run(s: Storage): Promise<void> }
+
+const place = async (s: Storage) => {
+  const nb = await s.createNotebook('Physics');
+  return { nb, waves: await s.createSection(nb, 'Waves'), optics: await s.createSection(nb, 'Optics') };
+};
+
+export const contract: ContractCase[] = [
+  { name: 'pages are listed in order, with exact titles', async run(s) {
+    const { nb, waves } = await place(s);
+    const a = await s.createPage(waves, 'What is 5/7?', 'rich', 'hello');
+    const b = await s.createPage(waves, 'Notes', 'plain', 'SHM:\n    F = -kx');
+    const c = await s.createPage(waves, 'Notes', 'plain');
+    same([a.title, b.title, c.title], ['What is 5/7?', 'Notes', 'Notes (2)'], 'titles');
+    same([a.ref.endsWith('/What is 5-7'), b.ref.endsWith('/Notes.txt')], [true, true], 'names on disk');
+    const node = (await s.tree()).find((n) => n.ref === nb)!;
+    same(node.sections.map((x) => x.title), ['Waves', 'Optics'], 'sections');
+    same(node.sections[0].pages.map((p) => p.ref), [a.ref, b.ref, c.ref], 'pages');
+    same((await s.peek(waves))[b.ref], 'SHM:\n    F = -kx', 'first words');
+  } },
+  { name: 'saving needs the version it started from', async run(s) {
+    const { waves } = await place(s);
+    const p = await s.createPage(waves, 'P', 'rich', 'one');
+    const d = await s.readPage(p.ref);
+    same([d.text, d.format], ['one', 'md'], 'read');
+    const a = await s.savePage(p.ref, 'two', d.rev);
+    same((await s.savePage(p.ref, 'two', a.rev)).changed, false, 'same words');
+    const e = await fails(s.savePage(p.ref, 'three', d.rev), 'conflict', 'stale save');
+    same([e.text, e.rev], ['two', a.rev], 'what is on disk');
+    same((await s.readPage(p.ref)).text, 'two', 'nothing overwritten');
+    await s.savePage(p.ref, 'three', a.rev, true);
+    const h = await s.history(p.ref);
+    same((await s.historyRead(p.ref, h[0].id)).text, 'two', 'newest version');
+  } },
+  { name: 'a page keeps its files when renamed, moved and copied', async run(s) {
+    const { waves, optics } = await place(s);
+    const p = await s.createPage(waves, 'P', 'rich');
+    const f = await s.addFile(p.ref, new Blob([new Uint8Array([1, 2, 3])]), 'C:\\x\\Wave.PNG');
+    same([f.name, f.size, f.kind], ['Wave.png', 3, 'image'], 'file');
+    same((await s.writeFile(p.ref, 'Wave.png', 'x', false)).name, 'Wave (2).png', 'free name');
+    same((await s.writeFile(p.ref, 'Wave.png', 'xy', true)).size, 2, 'replaced');
+    const m = await s.move((await s.rename(p.ref, 'Q')).to, optics, 0);
+    same(m.to.endsWith('Optics/Q'), true, 'moved');
+    same((await s.files(m.to)).map((x) => x.name), ['Wave (2).png', 'Wave.png'], 'files after a move');
+    const c = await s.copyPage(m.to, waves);
+    same((await s.files(c.ref)).length, 2, 'files after a copy');
+    same(c.id === p.id, false, 'a copy has its own id');
+    same(await s.ensureId(m.to), p.id, 'the id stays');
+  } },
+  { name: 'cancelled and refused files leave nothing behind', async run(s) {
+    const { waves } = await place(s);
+    const p = await s.createPage(waves, 'P', 'rich');
+    const stop = new AbortController();
+    await fails(s.addFile(p.ref, new Blob([new Uint8Array(9_000_000)]), 'big.mp4', { signal: stop.signal, onProgress: () => stop.abort() }), 'cancelled', 'cancel');
+    await fails(s.addFile(p.ref, new Blob(['x']), 'run.exe'), 'badRef', 'program');
+    const t = await s.createPage(waves, 'T', 'plain');
+    await fails(s.addFile(t.ref, new Blob(['x']), 'a.png'), 'plainPage', 'plain page');
+    same(await s.files(p.ref), [], 'files');
+  } },
+  { name: 'the trash gives things back and replaces nothing', async run(s) {
+    const { nb, waves } = await place(s);
+    const p = await s.createPage(waves, 'P', 'plain', 'first');
+    const item = await s.trash(p.ref);
+    same([item.kind, item.title, item.from], ['page', 'P', p.ref], 'item');
+    await fails(s.readPage(p.ref), 'notFound', 'gone');
+    await s.createPage(waves, 'P', 'plain', 'second');
+    const back = await s.trashRestore(item.id);
+    same(back.endsWith('/P (2).txt'), true, 'free name');
+    same((await s.readPage(back)).text, 'first', 'words');
+    const whole = await s.trash(nb);
+    same((await s.tree()).some((n) => n.ref === nb), false, 'notebook gone');
+    same(await s.trashRestore(whole.id), nb, 'notebook back');
+    same((await s.readPage(back)).text, 'first', 'pages back');
+    const last = await s.trash(back);
+    await s.trashDelete(last.id);
+    await fails(s.trashRestore(last.id), 'notFound', 'deleted for good');
+  } },
+  { name: 'a plain page can grow a folder and keep its .txt', async run(s) {
+    const { waves } = await place(s);
+    const p = await s.createPage(waves, 'P', 'plain', 'a\nb');
+    const r = await s.makeRich(p.ref, 'a\\\nb');
+    same([r.kind, r.id, r.title], ['rich', p.id, 'P'], 'page');
+    const h = await s.history(r.ref);
+    same(await s.historyRead(r.ref, h[0].id), { text: 'a\nb', format: 'txt' }, 'first version');
+    same((await s.trashList()).some((i) => i.from === p.ref), true, '.txt is in the trash');
+  } },
+  { name: 'order and colours', async run(s) {
+    const { nb, waves } = await place(s);
+    const refs = [];
+    for (const t of ['A', 'B', 'C']) refs.push((await s.createPage(waves, t, 'rich')).ref);
+    await s.move(refs[2], waves, 0);
+    await s.setColor(waves, 'violet');
+    const sec = async () => (await s.tree()).find((n) => n.ref === nb)!.sections[0];
+    same((await sec()).pages.map((p) => p.title), ['C', 'A', 'B'], 'moved up');
+    await s.setOrder(waves, ['B', 'C', 'A']);
+    same((await sec()).pages.map((p) => p.title), ['B', 'C', 'A'], 'set order');
+    same((await sec()).color, 'violet', 'colour');
+  } },
+  { name: 'names that lead elsewhere are refused', async run(s) {
+    for (const r of ['../x/y', 'a/../b', 'C:/x/y', '.trash/x/y', 'a/b/c\\d']) await fails(s.readPage(r), 'badRef', r);
+  } },
+];

@@ -1,0 +1,107 @@
+/* Design tokens. Every colour, size and time in the app comes from here (docs/DESIGN.md, "Design tokens"). */
+:root {
+  /* Type */
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-title: "Segoe UI Variable Display", "Segoe UI Light", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --text-size: 16px; /* the page; set from the settings */
+  --t-xs: 11px;
+  --t-sm: 12px;
+  --t-md: 13px;
+  --t-lg: 15px;
+
+  /* Space: 4 px steps */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+
+  /* Corners: instruments have small ones */
+  --r1: 3px;
+  --r2: 5px;
+  --r3: 8px;
+
+  /* Time */
+  --fast: 90ms;
+  --calm: 180ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* How solid surfaces are, 0.15 to 1. Set by the opacity meter. Only surfaces use it: words and pictures never fade. */
+  --a: 0.88;
+
+  /* Named colours for sections, and for ink and 3D swatches */
+  --c-cyan: #3ff0ff;
+  --c-violet: #b59cff;
+  --c-rose: #ff8fb1;
+  --c-amber: #ffc061;
+  --c-lime: #a8f07a;
+  --c-sky: #7cc4ff;
+}
+
+/* Dark: ink-blue, close to solid. */
+:root,
+:root[data-look="dark"] {
+  --bg: 7 12 18;
+  --panel: 11 20 29;
+  --panel-2: 15 28 40;
+  --raise: 17 32 45;
+  --line: #1c3947;
+  --line-strong: #2b5568;
+  --accent: #3ff0ff;
+  --accent-dim: #1a8a99;
+  --text: #d9f4f8;
+  --strong: #f4feff;
+  --muted: #8db2bd;
+  --select: #14506a;
+  --hover: rgb(63 240 255 / 0.08);
+  --meter-low: #0d5866;
+  --meter-hot: #e6fdff;
+  --danger: #ff7d90;
+  --warm: #ffc061;
+}
+
+/* Glass: smoky, meant to have something behind it. Lighter words, because the smoke may lie over a white slide. */
+:root[data-look="glass"] {
+  --bg: 14 26 35;
+  --panel: 12 22 30;
+  --panel-2: 17 32 41;
+  --raise: 20 37 48;
+  --line: #3a5b6a;
+  --line-strong: #55808f;
+  --accent: #8af7ff;
+  --accent-dim: #3aa7b6;
+  --text: #f0fdff;
+  --strong: #ffffff;
+  --muted: #c3dbe2;
+  --select: #2f6b80;
+  --hover: rgb(138 247 255 / 0.13);
+  --meter-low: #2a6f7d;
+  --meter-hot: #ffffff;
+  --danger: #ff9aab;
+  --warm: #ffd08a;
+}
+
+/* A dark halo keeps words readable when the smoke is thin. */
+:root { --halo: none; }
+:root[data-level="clear"][data-look="glass"] {
+  --halo: 0 0 2px rgb(var(--bg) / 0.9), 0 0 6px rgb(var(--bg) / 0.55);
+}
+:root[data-level="ghost"] {
+  --muted: #e2f1f5;
+  --accent: #a6faff;
+  --halo: 0 0 1px rgb(var(--bg)), 0 0 1px rgb(var(--bg)), 0 0 2px rgb(var(--bg)), 0 0 3px rgb(var(--bg)), 0 0 7px rgb(var(--bg)), 0 0 14px rgb(var(--bg) / 0.9);
+}
+
+/* Less movement: asked for in Windows, or in the app's own settings. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) { --fast: 0ms; --calm: 0ms; }
+}
+:root[data-motion="less"] { --fast: 0ms; --calm: 0ms; }
+
+/* Someone asked Windows for more contrast: no see-through, brighter lines. */
+@media (prefers-contrast: more) {
+  :root { --a: 1 !important; --line: #6fa3b3; --muted: #d5e8ee; }
+}

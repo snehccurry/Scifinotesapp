@@ -1,0 +1,277 @@
+# Sci-fi Notes 2: design
+
+What the new app is, how it is built, and the contracts that let several people add to it without breaking each other's work. Read all of it before changing code.
+
+The first app (`notesapp.py`) stays in the repository, and stays the released one, until this one replaces it.
+
+## 1. What people like today, and must keep
+
+| Today | In the new app |
+| --- | --- |
+| See-through window over a lecture or video | Better: the surfaces are see-through, the words are not. They stay sharp at every level |
+| Neon opacity meter: drag, scroll, double-click to flip, 15 to 100 % | Same meter, same range, plus keyboard and screen reader |
+| Dark and Glass looks, each remembering its level | Same |
+| Pin on top, for page windows too | Same |
+| Notebooks, sections, pages, tabs | Same places. Click opens here; double-click, hold, Ctrl+click or middle-click opens a new tab |
+| A page in its own window; a page is open in one place at a time | Same |
+| Python-style indenting, bullets, numbers, Alt+Up/Down, Ctrl+D, Ctrl+. | Same rules, tested case by case in `tests/unit/plain-keys.test.ts` |
+| Plain `.txt` files in `Documents\SciFiNotes`, or `SCIFINOTES_HOME` | Same folder, same files |
+| Deleting goes to `.trash` | Same folder, now with restore |
+| Remembers tabs, windows, look, sizes | Same; the old settings are read once |
+
+## 2. Stack, and why
+
+**Tauri 2 (Rust) + WebView2 + TypeScript + Preact + ProseMirror (TipTap) + CodeMirror 6 + three.js.**
+
+It was chosen by a test on a real Windows 11 PC, not by taste. One small window showed all three risky things at once: glass over a slide with sharp text, a 3D object turned with the mouse, and a local video that plays and seeks. Playwright drove that same packaged window over WebView2's debugging port.
+
+- One small program. WebView2 is part of Windows, so no browser is shipped with it.
+- The page and the disk are separated by a short list of commands in Rust. The web side never sees a path.
+- three.js, ProseMirror and `<video>` are the best tools for 3D, rich text and video, and all live in one page.
+- Electron would run the same web code, but ships a whole browser. It stays the fallback: only `src-tauri/`, `storage/tauri.ts` and `core/tauri-host.ts` would change.
+
+Two things learned the hard way:
+
+1. **Transparent windows need `no_redirection_bitmap(true)` and a clear `background_color`.** With `transparent(true)` alone the glass can lie over plain white instead of the desktop. Page screenshots do not show this. Only a picture of the real screen does, so `npm run shots -- --real` checks it with a coloured window behind.
+2. **CodeMirror adds a `<style>` element**, which the content policy blocks. It gets the one nonce the policy allows (`scifi-editor`). TipTap's own style injection is turned off and its rules are in `styles/editor.css`. Never add `unsafe-inline`.
+
+Libraries: MIT, Apache-2.0, BSD or similar, pinned to an exact version, with lock files. A few small crates inside Tauri, and Lightning CSS (used only while building), are MPL-2.0: fine unchanged, and to be named in the list of licences that ships with the app (slice 4). Add a library only if it saves real work, is on npm or crates.io, and has such a licence. No GPL, no paid packs, no downloads at run time.
+
+Preact 11 does not add `px` to numbers in `style`. Write the unit.
+
+## 3. Layout of the code
+
+```
+notesapp.py, tools/make_icon.py ...   the first app, untouched
+index.html, src/                      the interface
+  main.tsx                            start: picks real or in-memory storage, keys, features
+  core/                               no drawing here
+    app.ts                            App: all state (signals) and everything the app can do
+    session.ts                        PageSession: one open page, autosave, conflicts, retries
+    commands.ts, app-commands.ts      the command list behind palette, shortcuts sheet and keyboard
+    settings.ts, host.ts, tauri-host.ts   settings and windows; WebHost is the test double
+    names.ts                          names and references
+  storage/
+    types.ts                          Storage: the only way to notes
+    tauri.ts, memory.ts               the real one and the test double
+    contract.ts                       what both must do
+  format/markdown.ts, embed.ts        page text to editor document and back
+  editor/
+    types.ts                          PageEditor, PageContext
+    plain/                            .txt pages (CodeMirror)
+    rich/                             page.md pages (TipTap)
+    blocks.ts                         where pictures, video, 3D and ink plug in
+  app/                                the window: title bar, meter, sidebar, tabs, page, panels, menu, dialog, icons
+    slots.ts                          where features add panels and page tools
+  features/index.ts                   the list of installed features, one folder each
+  styles/                             tokens.css, base.css, shell.css, editor.css
+  dev/sample.ts                       made-up notes for development and pictures
+src-tauri/
+  src/                                commands.rs, media.rs, windows.rs, settings.rs, main.rs
+  store/                              scifi-store: everything that touches notes; no window code, tests by itself
+tests/unit, tests/e2e                 vitest; Playwright on the real window
+tools/launch.mjs, screen.*, shots.mjs start the real app on throwaway folders; pictures
+```
+
+## 4. On disk
+
+Default folder: `<home>\Documents\SciFiNotes`, or `SCIFINOTES_HOME`.
+
+```
+Physics/                              notebook
+  .scifi.json                         order, colours, exact titles, page ids of what is inside
+  Waves/                              section
+    .scifi.json
+    Doppler effect.txt                plain page: one file, exactly as in the first app
+    .history/Doppler effect.txt/      its earlier versions, plain files: 20261228-101530-123.txt (UTC)
+    Wave equation/                    page: a folder, so everything in it moves together
+      page.md                         its words, as Markdown
+      files/                          its pictures, videos, sounds, drawings
+        pendulum.png
+        Spring.scene.json             a 3D drawing
+        Spring.scene.png              its picture, shown in the page and by other apps
+      .history/                       earlier versions of page.md
+      .history/files/<name>/          earlier versions of drawings
+.trash/
+  20261228-101530 Wave equation/      deleted things keep readable names
+  20261228-101530 Wave equation.origin.json   where it was, its title and id
+.settings.json                        the first app's settings: read once, never written
+```
+
+- **A page folder** is any folder at page depth with a `page.md`. The folder's name is the page's name. Renaming, moving, copying and deleting are each one folder operation, so a page and its files cannot come apart.
+- **References** (`Ref`) are paths under the notes folder with `/`: `Physics/Waves/Wave equation` or `Physics/Waves/Doppler effect.txt`. Refs change when things are renamed or moved. Never keep one: read `session.ref` or `ctx.page.ref()` each time.
+- **Exact titles.** A title such as "What is 5/7?" cannot be a file name, so `What is 5-7` is on disk and the exact title is in the parent's `.scifi.json`. `clean_name` (Rust) and `cleanName` (TypeScript) share their test cases. Without that file you see the file name. Nothing else depends on it.
+- **Page ids** are in the parent's `.scifi.json` and travel with moves, trash and restore. `storage.ensureId(ref)` makes one when it is missing.
+- **Encodings.** UTF-8 with or without a marker, UTF-16 and Windows-1252 all open. Line endings are kept. A file that was not UTF-8 is copied to history as it was before its first save.
+
+### Rules for writing
+
+1. Only `store/src/files.rs` writes: temporary file beside the target, flush to disk, rename over it. The creation time is kept, because pages sort by it.
+2. Opening never writes. Saving the same words never writes. `opening_and_reading_old_notebooks_changes_nothing` checks every byte and time stamp.
+3. Before a save replaces text, the old text goes to history if five minutes have passed, or always with `keep`. Use `keep` before anything big: replace all, restore, import over.
+4. A save names the version it started from (`rev`). If the file has changed since, nothing is written and the person chooses. The other text goes to history.
+5. Nothing is deleted by leaving a page. A picture that is no longer in the text stays in `files/`, because an earlier version may need it. A clean-up must check history first, move to the trash and ask.
+6. Big files arrive in 4 MB pieces as `files/.part-*` and get their name when complete.
+
+### Markdown
+
+GitHub-style Markdown, readable anywhere. Blocks are one ordinary line, with the extra facts in a comment that readers hide:
+
+```
+![Pendulum](files/pendulum.png)<!--scifi {"width":60,"align":"center"}-->
+[Lecture 4](files/lecture%204.mp4)<!--scifi {"type":"video","start":12.5,"end":60}-->
+![Spring](files/Spring.scene.png)<!--scifi {"type":"scene","file":"Spring.scene.json"}-->
+```
+
+- In the editor that is one node, `embed`, with `{ type, src, alt, data }` (`format/embed.ts`).
+- `src` is always a name in this page's own `files/`. Anything else is not an embed.
+- Unknown types and unknown facts are kept and written back.
+- **Whatever the editor has no node for is kept word for word**: HTML, tables until slice 1 adds them, pictures on other sites, another app's extras. It becomes `rawBlock` or `rawInline`, is shown as text, never runs and never loads.
+- An empty line someone made is `<br>`. A line break is a backslash at the end of the line.
+- Front matter written by other apps is kept as it is. The app adds none.
+- Tags are `#words` in the text, in both kinds of page.
+- **Links between pages**: `[Wave equation](../Wave%20equation/page.md#p=<id>)`. The path makes it work in other apps; the id makes it survive renames. To follow one: the id, else the path, else the only page with that title. When a page is next saved its paths are written fresh. Never rewrite another page just because its link target moved.
+- **Moments in a video**: `[0:42](files/lecture%204.mp4#t=42)`, which other players understand too.
+
+### From the first app
+
+There is no upgrade step. Old notebooks are valid as they are, and the first app can still open every `.txt` afterwards (page folders are invisible to it).
+
+A plain page becomes a page only when the person asks, or agrees while adding a picture. `make_rich` builds the new folder completely, renames it into place, and only then moves the `.txt` to the trash. The original bytes are also the first entry in the page's history. The page keeps its age, place, title and id.
+
+## 5. Storage and host
+
+All reading and writing goes through `Storage` (`storage/types.ts`), and all windows and settings through `Host` (`core/host.ts`). Interface code never calls Tauri directly.
+
+To add a storage method: `types.ts` → `store/` with a Rust test → `commands.rs` and the list in `main.rs` → `tauri.ts` → `memory.ts` → a case in `contract.ts`. The contract runs on the double (vitest) and on the real window (Playwright), so the two cannot drift apart.
+
+Files are shown with `storage.fileUrl(page, name)`. In the app that is `http://media.localhost/<notebook>/<section>/<page>/files/<name>`: read-only, one page's `files/`, known types only, with byte ranges so video can seek, and allowed on a canvas so a frame can be captured. A refused file gives no reason, not even a status. After replacing a file under the same name, add `?v=<number>` to see the new one.
+
+Errors are `StoreError` with a `code`: `badRef`, `notFound`, `conflict`, `plainPage`, `cancelled`, `io`. Messages are already fit to show.
+
+Several windows: each has its own `App`. Settings are held in Rust and sent to every window. Changes to notebooks are announced with `host.announce`, and open pages follow. Rust owns window places and which page each window shows.
+
+## 6. Safety
+
+Everything pasted, dropped, imported or found in the notes folder is untrusted.
+
+- **Policy**: `default-src 'none'`, scripts and styles only from the app itself. No inline scripts, no `eval`, no frames, no forms. Checked in the real window by `nothing on a page can run, load from outside or reach other files`.
+- **No network.** The policy allows none, and the browser engine is started so that no outside name can be looked up. The app has no updater, accounts or counters. A link to a website is opened by Windows' own browser and only when clicked (`http`, `https`, `mailto`).
+- **Files**: a reference is checked part by part: no `..`, drives, streams, reserved or hidden names, and no links or junctions that lead elsewhere. The page gives names, never paths, and paths never go to the page. If a feature needs a place outside the notes folder (export, backup), Rust shows the system dialog and does the writing.
+- **Pasted HTML** is only ever read by ProseMirror's parser into the known nodes, in a document that is not live. Never use `innerHTML` with anything from a page. SVG is only shown through `<img>`.
+- **File types** are a fixed list in `store/src/kinds.rs`. Parsers for models and drawings must limit sizes and counts, and fail with a message.
+- **Windows**: no navigation away, no new browser windows, and only the permissions in `capabilities/default.json`.
+- A development build refuses to start without `SCIFINOTES_HOME`. The test launcher refuses the real notes folder.
+
+## 7. Look
+
+An instrument you see through: ink-blue or smoke, hairlines, small corners, one neon. It should feel like the opacity meter looks.
+
+**Tokens** (`styles/tokens.css`; no colour, size or time is written anywhere else):
+
+| Group | Tokens |
+| --- | --- |
+| Surfaces | `--bg` `--panel` `--panel-2` `--raise`: colour numbers, used as `rgb(var(--bg) / var(--a))` |
+| Solidness | `--a` from the meter; `--halo` keeps words readable when it is low |
+| Lines | `--line` `--line-strong` |
+| Words | `--text` `--strong` `--muted` |
+| Neon | `--accent` `--accent-dim` `--meter-low` `--meter-hot` |
+| States | `--select` `--hover` `--danger` `--warm` (needs attention, never decoration) |
+| Named colours | `--c-cyan` `--c-violet` `--c-rose` `--c-amber` `--c-lime` `--c-sky`: section tags, ink and 3D swatches |
+| Type | `--font` `--font-title` (light, for titles) `--font-mono`; `--text-size` is the person's; `--t-xs` to `--t-lg` for the window |
+| Space | `--s1` 4 to `--s7` 48 |
+| Corners | `--r1` 3, `--r2` 5, `--r3` 8 |
+| Time | `--fast` 90 ms, `--calm` 180 ms, both 0 when less movement is wanted; `--ease` |
+
+**Rules**
+
+- Only surfaces fade. Words, icons, pictures and drawings never do.
+- One layer of glass. Areas sit side by side and each paints itself once, so 72 % on the meter is 72 % on the screen. Things that float (menus, panels, messages) are close to solid and set `text-shadow: none`.
+- Anything on glass must be readable over a white slide and over a black video, at 72 % and at 37 %.
+- The accent marks what is active or can be pressed. The segmented bar of the meter is the app's own way to show an amount: use it for progress, trim and volume instead of a plain bar.
+- Icons come from `app/Icon.tsx`: 16 by 16, 1.25 line, square ends. Draw new ones there; no icon packs, no emoji.
+- Sentence case, short plain words, no idioms. A button says what it does: "Move to trash", then "Undo". Errors say what happened and what to do. Empty places say what to do next.
+- Movement answers an action and is over in under 200 ms. Nothing moves by itself.
+- Widths: from 940 px three columns; from 620 px notebooks above pages in one column; below that the column slides over the page. The smallest window is 360 by 320 and must be usable.
+- Every control has a name and a visible focus, and works from the keyboard. Panels use `Dialog`, menus use `showMenu`. Text contrast is at least 4.5 to 1 on the app's own surfaces.
+
+## 8. Keyboard
+
+`registerCommands` refuses a key that is already taken. The shortcuts sheet is made from the same list.
+
+| Keys | Does | Slice |
+| --- | --- | --- |
+| Ctrl+K, Ctrl+P | Search pages and actions | done |
+| Ctrl+N / Ctrl+Alt+N | New page / new plain page | done |
+| F2, Delete, Ctrl+S | Rename, move to trash (in lists), save now | done |
+| Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab | Close tab, next, previous | done |
+| Ctrl+Shift+O, Ctrl+\ | Page in its own window, show or hide notebooks | done |
+| Ctrl+Shift+P, Ctrl+Shift+G | Pin on top, Dark or Glass | done |
+| Ctrl+Shift+= / Ctrl+Shift+- | More solid / more see-through | done |
+| Ctrl+= / Ctrl+- | Bigger / smaller text | done |
+| Ctrl+, and F1 | Settings, shortcuts | done |
+| Tab, Shift+Tab, Alt+Up, Alt+Down, Ctrl+D, Ctrl+. | Writing keys of the first app | done in plain pages; slice 1 for pages |
+| Ctrl+F, Ctrl+H, F3 | Find in page, replace, next | 1 |
+| Ctrl+Shift+F | Search everything | 1 |
+| Ctrl+B, Ctrl+I, Ctrl+E, Ctrl+L | Bold, italic, code, link | 1 |
+| Ctrl+Alt+1 to 3, `/`, `[[`, `#` | Headings, insert menu, link to a page, tag | 1 |
+| Ctrl+Shift+H | Page history | 1 |
+| Ctrl+Shift+M | Add a picture, video or sound | 2 |
+| Space, J, L, M, C (video has the focus) | Play, back, forward, note this moment, capture frame | 2 |
+| Ctrl+Shift+D | New 3D drawing | 3 |
+| Ctrl+Shift+I | New ink drawing | 4 |
+| Ctrl+Shift+Delete, Ctrl+Shift+B | Trash, back up now | 4 |
+
+Studios (3D and ink) take single letters while they are open and must show them in the shortcuts sheet as `shown` commands.
+
+## 9. Adding a block or a feature
+
+A feature is a folder in `src/features/<name>/` with `index.ts` exporting `install(app)`, added to the list in `features/index.ts`. It may use:
+
+- `registerBlock({ type, name, create(ctx) })`: draws embeds of one type. `ctx.get()`, `ctx.set(change)`, `ctx.remove()`, `ctx.page.ref()`, `ctx.page.fileUrl(name)`, `ctx.page.storage`.
+- `registerRichPart({ extensions, markdown })`: new editor nodes **with** their Markdown reader and writer, and a round-trip test.
+- `registerCommands(...)`, `addPanel(name, Component)` (opens when `app.panel.value = name`), `addPageTool(id, order, Component)`, `slots.appMenu`.
+- `editors.get(tab.key)`: the editor of a tab. `app.settings.value.more.<name>`: small remembered things.
+
+Heavy parts (three.js, loaders, highlighters) are loaded with `import()` when first used, so the window opens fast.
+
+## 10. The four slices
+
+They are built one after another. A slice may improve the shell, but keeps the contracts above, the tests green and everyone else's folders alone. Each ends with: unit tests, Rust tests for new commands, at least one test in the real window, `npm run shots` looked at in Dark, Glass and small, this document and the README updated, and a commit.
+
+### Slice 1: writing
+Tables, checklists, code with highlighting, quote and heading styles, a small toolbar on selection. Insert menu (`/`) that later slices add to. Links between pages (`[[`), backlinks, tags and a tag list. Find and replace in a page; search across everything with context. Page history with preview and restore. Templates. Import `.txt`, `.md` and folders of them; export a page or notebook as Markdown (with its files), HTML (one file, no scripts) and PDF. Alt+Up/Down and Python-style Enter inside code blocks of pages. "Turn into a page" for plain pages. Move to another section; drag to reorder.
+- Contract it adds: `registerInsert({ id, title, words, icon, run(ctx) })` for the insert menu, and `ensureRich(tab)`, which offers to turn a plain page into a page and resolves to the page's new ref or null. Slices 2 to 4 need both.
+- Files: `features/writing`, `features/search`, `features/history`, `features/exchange`, `editor/rich`, `store/src/{search,export}.rs`.
+
+### Slice 2: pictures, video and sound
+Paste, drop and pick through one importer with progress and cancel. Pictures: resize, align, caption, crop (keeps the original), full view, a picture of part of the screen if it can be done safely. Video and sound: player made from the meter's segments, poster, trim points, speed, notes tied to a moment, capture the frame as a picture, voice notes. Formats Windows cannot play get a clear message and stay attached.
+- Contract it adds: `addFiles(page, files, at?)`; block types `image`, `video`, `audio`. `data` for an image: `width` (percent), `align`, `crop`, `ink` (name of an ink file laid over it, drawn by slice 4). For video and audio: `start`, `end`, `speed`, `poster`.
+- Files: `features/media`, `store/src/{kinds,transfer}.rs`, `src-tauri/src/capture.rs`.
+
+### Slice 3: 3D drawings
+The studio: strokes in space on a movable plane, solid shapes, extrude or turn a sketch into a solid, move, rotate, scale, snap, duplicate, group, colours and materials, lights, undo and redo, orbit, pan, zoom, saved views, labels, import `.glb` `.obj` `.stl`, export `.glb` `.stl` and a picture. Mouse, touch, pen and keyboard. In the page it is its picture until clicked; at most one live 3D context at a time, freed on leaving.
+- Contract it adds: block type `scene`; `<Name>.scene.json` (`{ "v": 1, ... }`, readable, units in centimetres) and `<Name>.scene.png`, both written with `writeFile(..., replace: true)`, the drawing first. Imported models are their own files in `files/`, named from the scene, never inside its JSON.
+- Files: `features/studio3d` only. The document model has no three.js in it, so it can be tested without a screen.
+
+### Slice 4: ink, and the whole app
+Ink: pen and highlighter with pressure, eraser, shapes, lasso, on a blank canvas in a page and on top of pictures (`data.ink`). Then: trash with restore, backup and restore, first run with a sample notebook, several windows polished, accessibility and contrast check of everything, scroll and cursor remembered, one running copy, packaging, README and pictures.
+- Contract it adds: block type `ink`; `<Name>.ink.json` (`{ "v": 1, "w", "h", "strokes": [...] }`) and `<Name>.ink.svg`.
+- Packaging: with the GNU toolchain the exe loads `WebView2Loader.dll` from its own folder. For one file, make a delay-load import library (`dlltool --output-delaylib`), carry the DLL inside the exe and load it at start, or build with the MSVC toolchain, which links it in. Use the `dist` profile.
+- Files: `features/ink`, `features/trash`, `features/backup`, `features/welcome`, `store/src/backup.rs`, `src-tauri`.
+
+## 11. Commands
+
+```
+npm ci                      install (exact versions)
+npm run dev                 the interface in a browser, over notes in memory
+npm run check               types
+npm test                    unit tests
+npm run test:store          storage tests (Rust)
+npm run build               web part, then the exe in src-tauri/target/release
+npm run test:e2e            tests in the real window
+npm run shots               pictures of every main screen, no window needed
+npm run shots -- --real     the real window over a slide, and the see-through check
+```
+
+`CARGO_TARGET_DIR` moves the Rust build folder, `CARGO_BUILD_JOBS` limits it, and `SCIFI_SCRATCH` is where tests put their throwaway folders. The app itself reads `SCIFINOTES_HOME` (notes) and `SCIFINOTES_SETTINGS` (settings and WebView2 data); `SCIFINOTES_NO_FOCUS=1` opens it without taking the keyboard.

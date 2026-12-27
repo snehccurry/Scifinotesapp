@@ -83,6 +83,10 @@ $env:SCIFINOTES_HOME = "D:\Notes"; python notesapp.py
 
 Python standard library only: tkinter for the window, plain text files for storage. Pillow and PyInstaller are only used to build the icon and the .exe.
 
+## The next version
+
+Sci-fi Notes 2 is being built in `src/` and `src-tauri/`: the same notebooks and the same files, with rich pages, pictures, video and 3D drawings planned. It isn't released yet. [docs/DESIGN.md](docs/DESIGN.md) has the plan, the file format and the build commands.
+
 ## Credits
 
 Built by Abhay Gaur, founder of [Longai Industries](https://longai-industries.pages.dev/).

@@ -1,0 +1,275 @@
+//! The promises the app makes about notes, checked on a real throwaway folder.
+
+use scifi_store::store::{Kind, Store};
+use scifi_store::{files, StoreError};
+use std::fs;
+use std::path::PathBuf;
+
+struct Tmp(PathBuf);
+impl Tmp {
+    fn new(name: &str) -> Tmp {
+        let p = std::env::temp_dir().join(format!("scifi-store-{name}-{}", files::unique()));
+        fs::create_dir_all(&p).unwrap();
+        Tmp(p)
+    }
+    fn put(&self, r: &str, text: &str) {
+        let p = self.0.join(r);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
+    fn read(&self, r: &str) -> String {
+        fs::read_to_string(self.0.join(r)).unwrap()
+    }
+    fn has(&self, r: &str) -> bool {
+        self.0.join(r).exists()
+    }
+    fn open(&self) -> Store {
+        Store::open(&self.0).unwrap()
+    }
+}
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn old_notes() -> Tmp {
+    let t = Tmp::new("old");
+    t.put("Physics/Waves/Wave equation.txt", "SHM:\r\n    F = -kx\r\n");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    t.put("Physics/Waves/Doppler effect.txt", "pitch");
+    t.put("Physics/Optics/Lenses.txt", "");
+    t.put(".trash/20261208-155900 Old idea.txt", "keep me");
+    t.put(".settings.json", "{}");
+    t
+}
+
+fn every_file(t: &Tmp) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
+    fn walk(d: &std::path::Path, v: &mut Vec<(PathBuf, Vec<u8>, std::time::SystemTime)>) {
+        for e in fs::read_dir(d).unwrap().flatten() {
+            if e.path().is_dir() { walk(&e.path(), v) } else { v.push((e.path(), fs::read(e.path()).unwrap(), e.metadata().unwrap().modified().unwrap())) }
+        }
+    }
+    let mut v = vec![];
+    walk(&t.0, &mut v);
+    v.sort();
+    v
+}
+
+#[test]
+fn opening_and_reading_old_notebooks_changes_nothing() {
+    let t = old_notes();
+    let before = every_file(&t);
+    let s = t.open();
+    let tree = s.tree();
+    assert_eq!(tree.len(), 1);
+    let waves = tree[0].sections.iter().find(|x| x.title == "Waves").unwrap();
+    assert_eq!(waves.pages.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Wave equation", "Doppler effect"], "oldest first, as before");
+    let d = s.read_page("Physics/Waves/Wave equation.txt").unwrap();
+    assert_eq!(d.text, "SHM:\n    F = -kx\n");
+    assert_eq!(d.meta.kind, Kind::Plain);
+    s.peek("Physics/Waves").unwrap();
+    s.save_page("Physics/Waves/Wave equation.txt", &d.text, Some(&d.rev), false).unwrap();
+    assert_eq!(s.trash_list().len(), 1);
+    assert_eq!(before, every_file(&t));
+}
+
+#[test]
+fn saving_keeps_line_endings_age_and_the_old_version() {
+    let t = old_notes();
+    let s = t.open();
+    let r = "Physics/Waves/Wave equation.txt";
+    let born = fs::metadata(t.0.join(r)).unwrap().created().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    let d = s.read_page(r).unwrap();
+    let a = s.save_page(r, "one\ntwo\n", Some(&d.rev), false).unwrap();
+    assert!(a.changed);
+    assert_eq!(t.read(r), "one\r\ntwo\r\n");
+    assert_eq!(fs::metadata(t.0.join(r)).unwrap().created().unwrap(), born);
+    let h = s.history(r).unwrap();
+    assert_eq!(h.len(), 1);
+    assert_eq!(s.history_read(r, &h[0].id).unwrap().text, "SHM:\n    F = -kx\n");
+    // Typing on does not make a version for every save.
+    s.save_page(r, "one\ntwo\nthree\n", Some(&a.rev), false).unwrap();
+    assert_eq!(s.history(r).unwrap().len(), 1);
+    s.save_page(r, "four\n", None, true).unwrap();
+    assert_eq!(s.history(r).unwrap().len(), 2);
+    assert!(fs::read_dir(t.0.join("Physics/Waves")).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".~")));
+}
+
+#[test]
+fn a_page_changed_elsewhere_is_not_overwritten() {
+    let t = old_notes();
+    let s = t.open();
+    let r = "Physics/Waves/Doppler effect.txt";
+    let d = s.read_page(r).unwrap();
+    t.put(r, "written by another app");
+    match s.save_page(r, "mine", Some(&d.rev), false) {
+        Err(StoreError::Conflict { text, .. }) => assert_eq!(text, "written by another app"),
+        x => panic!("{x:?}"),
+    }
+    assert_eq!(t.read(r), "written by another app");
+}
+
+#[test]
+fn old_encodings_are_kept_before_the_first_save() {
+    let t = old_notes();
+    fs::write(t.0.join("Physics/Optics/Ansi.txt"), b"caf\xe9").unwrap();
+    let s = t.open();
+    let r = "Physics/Optics/Ansi.txt";
+    assert_eq!(s.read_page(r).unwrap().text, "café");
+    s.save_page(r, "café au lait", None, false).unwrap();
+    let h = s.history(r).unwrap();
+    assert_eq!(fs::read(t.0.join("Physics/Optics/.history/Ansi.txt").join(&h[0].id)).unwrap(), b"caf\xe9");
+    assert_eq!(t.read(r), "café au lait");
+}
+
+#[test]
+fn a_page_and_its_files_stay_together() {
+    let t = Tmp::new("rich");
+    let mut s = t.open();
+    let nb = s.create_notebook("Physics").unwrap();
+    let a = s.create_section(&nb, "Waves").unwrap();
+    let b = s.create_section(&nb, "Optics").unwrap();
+    let p = s.create_page(&a, "What is 5/7?", Kind::Rich, "hello").unwrap();
+    assert_eq!((p.r.as_str(), p.title.as_str()), ("Physics/Waves/What is 5-7", "What is 5/7?"));
+    s.write_file(&p.r, "wave.png", b"png", false).unwrap();
+    assert_eq!(s.write_file(&p.r, "wave.png", b"png2", false).unwrap().name, "wave (2).png");
+    let m = s.rename(&p.r, "Fractions: part 1").unwrap();
+    assert_eq!(m.to, "Physics/Waves/Fractions part 1");
+    let m = s.move_to(&m.to, &b, Some(0)).unwrap();
+    assert_eq!(t.read("Physics/Optics/Fractions part 1/files/wave.png"), "png");
+    let meta = s.page_meta(&m.to).unwrap();
+    assert_eq!((meta.title.as_str(), &meta.id), ("Fractions: part 1", &p.id), "title and link id travel too");
+    let c = s.copy_page(&m.to, &a).unwrap();
+    assert_eq!(s.files(&c.r).unwrap().len(), 2);
+    assert_ne!(c.id, p.id);
+    let m = s.rename(&nb, "physics").unwrap();
+    assert_eq!(m.to, "physics", "changing only the case is allowed");
+    assert_eq!(s.files("physics/Optics/Fractions part 1").unwrap().len(), 2);
+}
+
+#[test]
+fn trash_brings_back_everything() {
+    let t = old_notes();
+    let mut s = t.open();
+    let r = "Physics/Waves/Wave equation.txt";
+    s.save_page(r, "new words", None, false).unwrap();
+    s.rename(r, "Equation").unwrap();
+    let r = "Physics/Waves/Equation.txt";
+    assert_eq!(s.history(r).unwrap().len(), 1, "history follows a rename");
+    let item = s.trash(r).unwrap();
+    assert!(!t.has(r));
+    assert_eq!((item.kind.as_str(), item.title.as_str(), item.from.as_str()), ("page", "Equation", r));
+    // Something else took its place meanwhile: nothing is replaced.
+    t.put(r, "another");
+    let back = s.trash_restore(&item.id).unwrap();
+    assert_eq!(back, "Physics/Waves/Equation (2).txt");
+    assert_eq!(s.read_page(&back).unwrap().text, "new words");
+    assert_eq!(s.history(&back).unwrap().len(), 1);
+    // A whole notebook, and a page whose notebook is gone.
+    let one = s.trash("Physics/Optics/Lenses.txt").unwrap();
+    s.trash("Physics").unwrap();
+    assert_eq!(s.trash_restore(&one.id).unwrap(), "Physics/Optics/Lenses.txt");
+    // Deleted by the first app, which kept no record.
+    let old = s.trash_list().into_iter().find(|i| i.title == "Old idea").unwrap();
+    assert_eq!(s.trash_restore(&old.id).unwrap(), "Restored/Pages/Old idea.txt");
+    assert!(s.trash_restore(&old.id).is_err());
+}
+
+#[test]
+fn a_plain_page_can_become_a_folder_without_losing_the_txt() {
+    let t = old_notes();
+    let mut s = t.open();
+    let r = "Physics/Waves/Wave equation.txt";
+    assert!(matches!(s.write_file(r, "a.png", b"x", false), Err(StoreError::PlainPage { .. })));
+    let id = s.ensure_id(r).unwrap();
+    let born = s.page_meta(r).unwrap().created;
+    let p = s.make_rich(r, "SHM:\n\n    F = -kx\n").unwrap();
+    assert_eq!((p.r.as_str(), p.kind, p.id, p.created), ("Physics/Waves/Wave equation", Kind::Rich, Some(id), born));
+    let h = s.history(&p.r).unwrap();
+    let v = s.history_read(&p.r, &h[0].id).unwrap();
+    assert_eq!((v.text.as_str(), v.format.as_str()), ("SHM:\n    F = -kx\n", "txt"));
+    let item = &s.trash_list()[0];
+    assert_eq!(fs::read(t.0.join(".trash").join(&item.id)).unwrap(), b"SHM:\r\n    F = -kx\r\n");
+}
+
+#[test]
+fn big_files_arrive_in_pieces_or_not_at_all() {
+    let t = Tmp::new("import");
+    let mut s = t.open();
+    let nb = s.create_notebook("N").unwrap();
+    let sec = s.create_section(&nb, "S").unwrap();
+    let p = s.create_page(&sec, "P", Kind::Rich, "").unwrap();
+    let id = s.import_begin(&p.r, "C:\\Users\\x\\Lecture 4.MP4").unwrap();
+    s.import_chunk(&id, 0, b"abc").unwrap();
+    assert!(s.import_chunk(&id, 9, b"zzz").is_err());
+    assert!(s.files(&p.r).unwrap().is_empty(), "an unfinished copy is not shown");
+    let m = s.rename(&p.r, "Renamed").unwrap();
+    s.import_chunk(&id, 3, b"def").unwrap();
+    let f = s.import_finish(&id).unwrap();
+    assert_eq!((f.name.as_str(), f.size, f.kind.as_str(), f.mime.as_str()), ("Lecture 4.mp4", 6, "video", "video/mp4"));
+    let id = s.import_begin(&m.to, "b.png").unwrap();
+    s.import_chunk(&id, 0, b"abc").unwrap();
+    s.import_cancel(&id);
+    assert!(s.import_chunk(&id, 3, b"d").is_err());
+    assert_eq!(fs::read_dir(t.0.join("N/S/Renamed/files")).unwrap().count(), 1);
+    for bad in ["run.exe", "page.html", "x.js", "noext", "../../evil.bat"] {
+        assert!(s.import_begin(&m.to, bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn drawings_keep_their_earlier_versions() {
+    let t = Tmp::new("drawing");
+    let s = t.open();
+    let nb = s.create_notebook("N").unwrap();
+    let sec = s.create_section(&nb, "S").unwrap();
+    let p = s.create_page(&sec, "P", Kind::Rich, "").unwrap();
+    s.write_file(&p.r, "Spring.scene.json", b"{\"v\":1}", true).unwrap();
+    s.write_file(&p.r, "Spring.scene.json", b"{\"v\":2}", true).unwrap();
+    assert_eq!(t.read("N/S/P/files/Spring.scene.json"), "{\"v\":2}");
+    assert_eq!(fs::read_dir(t.0.join("N/S/P/.history/files/Spring.scene.json")).unwrap().count(), 1);
+}
+
+#[test]
+fn nothing_outside_the_folder_can_be_reached() {
+    let t = old_notes();
+    let outside = Tmp::new("outside");
+    outside.put("S/secret.txt", "secret");
+    let s = t.open();
+    for r in ["../x", "Physics/../../x", "C:/Windows/win.ini", "Physics/Waves/..", ".trash/x/y", "Physics/.history/Wave equation.txt"] {
+        assert!(s.read_page(r).is_err(), "{r}");
+        assert!(s.trash(r).is_err(), "{r}");
+        assert!(s.file_path(r, "a.png").is_err(), "{r}");
+    }
+    assert!(s.file_path("Physics/Waves/Wave equation.txt", "../page.md").is_err());
+    assert!(s.trash_restore("../Physics").is_err());
+    // A junction needs no special rights, so a page folder could hide one.
+    #[cfg(windows)]
+    {
+        let link = t.0.join("Link");
+        let ok = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&outside.0).output().unwrap();
+        assert!(ok.status.success());
+        assert!(s.tree().iter().all(|n| n.title != "Link"));
+        assert!(s.read_page("Link/S/secret.txt").is_err());
+        fs::remove_dir(link).unwrap();
+    }
+}
+
+#[test]
+fn order_and_colours_are_remembered_and_optional() {
+    let t = old_notes();
+    let mut s = t.open();
+    s.move_to("Physics/Waves/Doppler effect.txt", "Physics/Waves", Some(0)).unwrap();
+    s.set_color("Physics/Waves", Some("violet".into())).unwrap();
+    let find = |s: &Store| s.tree()[0].sections.iter().find(|x| x.title == "Waves").unwrap().clone();
+    assert_eq!(find(&s).pages[0].title, "Doppler effect");
+    assert_eq!(find(&s).color.as_deref(), Some("violet"));
+    let p = s.create_page("Physics/Waves", "Newest", Kind::Plain, "").unwrap();
+    assert_eq!(find(&s).pages.last().unwrap().r, p.r);
+    t.put("Physics/Waves/.scifi.json", "{ damaged");
+    assert_eq!(find(&s).pages.len(), 3, "a damaged settings file hides nothing");
+    s.ensure_id("Physics/Waves/Newest.txt").unwrap();
+    assert!(t.has("Physics/Waves/.scifi.damaged.json"));
+}

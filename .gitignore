@@ -1,5 +1,10 @@
-build/
+node_modules/
 dist/
+target/
+test-results/
+playwright-report/
+shots/
+build/
 *.spec
 __pycache__/
 .venv-build/

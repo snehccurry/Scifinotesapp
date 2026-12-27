@@ -1,0 +1,83 @@
+import { useEffect } from 'preact/hooks';
+import type { App } from '../core/app';
+import { run } from '../core/commands';
+import { Dialog } from './Dialog';
+import { Emblem, Icon } from './Icon';
+import { MenuHost } from './Menu';
+import { PageView } from './PageView';
+import { Palette, SettingsPanel, Shortcuts } from './panels';
+import { Notebooks, Pages, Splitter } from './Sidebar';
+import { slots } from './slots';
+import { Tabs } from './Tabs';
+import { Titlebar } from './Titlebar';
+import { NARROW, STACK, width } from './viewport';
+
+function Empty({ app }: { app: App }) {
+  return (
+    <div class="empty">
+      <Emblem size={72} />
+      <h2>Nothing open</h2>
+      <p>Pick a page from your notebooks, or start a new one.</p>
+      <div><button type="button" class="solid" onClick={() => run('page.new')}>New page</button><button type="button" class="quiet" onClick={() => run('app.palette')}>Find a page</button></div>
+      {app.narrow.value && <button type="button" class="quiet" onClick={() => app.toggleSidebar()}>Show notebooks</button>}
+    </div>
+  );
+}
+
+export function Shell({ app }: { app: App }) {
+  const s = app.settings.value, alone = app.host.page !== null, w = width.value;
+  const narrow = w < NARROW, stacked = !narrow && w < STACK;
+  useEffect(() => { app.narrow.value = narrow; if (!narrow) app.drawer.value = false; }, [narrow]);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.look = s.look;
+    root.dataset.motion = s.motion;
+    root.dataset.level = s.opacity >= 100 ? 'solid' : s.opacity <= 40 ? 'ghost' : 'clear';
+    root.style.setProperty('--a', String(s.opacity / 100));
+    root.style.setProperty('--text-size', `${s.textSize}px`);
+  }, [s.look, s.motion, s.opacity, s.textSize]);
+
+  const side = !alone && (narrow ? app.drawer.value : s.sidebar);
+  const panel = app.panel.value, Extra = panel ? slots.panels.get(panel) : undefined, q = app.question.value;
+  return (
+    <div class={`shell${narrow ? ' is-narrow' : stacked ? ' is-stacked' : ''}`}>
+      <Titlebar app={app} />
+      <div class="deck">
+        {narrow && side && <div class="shade" onClick={() => { app.drawer.value = false; }} />}
+        {side && (
+          <div class="side" style={narrow ? undefined : { width: `${stacked ? s.midWidth : s.leftWidth + s.midWidth}px` }} onKeyDown={(e) => { if (narrow && e.key === 'Escape') app.drawer.value = false; }}>
+            <div class="side-left" style={narrow || stacked ? undefined : { width: `${s.leftWidth}px` }}><Notebooks app={app} /></div>
+            {!narrow && !stacked && <Splitter label="Width of notebooks" value={s.leftWidth} onSet={(v) => app.set({ leftWidth: v })} />}
+            <Pages app={app} />
+          </div>
+        )}
+        {side && !narrow && <Splitter label="Width of pages" value={s.midWidth} onSet={(v) => app.set({ midWidth: v })} />}
+        <main class="desk">
+          {!alone && <Tabs app={app} />}
+          {app.tabs.value.map((t) => <PageView key={t.key} app={app} tab={t} />)}
+          {!app.tabs.value.length && !alone && <Empty app={app} />}
+        </main>
+      </div>
+      <MenuHost />
+      {panel === 'palette' && <Palette app={app} />}
+      {panel === 'shortcuts' && <Shortcuts app={app} />}
+      {panel === 'settings' && <SettingsPanel app={app} />}
+      {Extra && <Extra app={app} />}
+      {q && (
+        <Dialog title={q.title} onClose={() => q.answer(false)} focusInside>
+          <p>{q.text}</p>
+          <div class="dialog-buttons"><button type="button" class="quiet" autofocus={q.danger} onClick={() => q.answer(false)}>Cancel</button><button type="button" class={q.danger ? 'solid is-danger' : 'solid'} autofocus={!q.danger} onClick={() => q.answer(true)}>{q.yes}</button></div>
+        </Dialog>
+      )}
+      <div class="toasts" role="status" aria-live="polite">
+        {app.toasts.value.map((t) => (
+          <div key={t.id} class={`toast${t.tone ? ' is-bad' : ''}`}>
+            {t.tone && <Icon name="alert" />}<span>{t.text}</span>
+            {t.action && <button type="button" onClick={() => { app.hush(t.id); t.action!.run(); }}>{t.action.label}</button>}
+            <button type="button" class="tool" aria-label="Dismiss" onClick={() => app.hush(t.id)}><Icon name="close" size={12} /></button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
