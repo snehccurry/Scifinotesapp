@@ -100,7 +100,7 @@ Physics/                              notebook
 
 - **A page folder** is any folder at page depth with a `page.md`. The folder's name is the page's name. Renaming, moving, copying and deleting are each one folder operation, so a page and its files cannot come apart.
 - **References** (`Ref`) are paths under the notes folder with `/`: `Physics/Waves/Wave equation` or `Physics/Waves/Doppler effect.txt`. Refs change when things are renamed or moved. Never keep one: read `session.ref` or `ctx.page.ref()` each time.
-- **Exact titles.** A title such as "What is 5/7?" cannot be a file name, so `What is 5-7` is on disk and the exact title is in the parent's `.scifi.json`. `clean_name` (Rust) and `cleanName` (TypeScript) share their test cases. Without that file you see the file name. Nothing else depends on it.
+- **Exact titles.** A title such as "What is 5/7?" cannot be a file name, so `What is 5-7` is on disk and the exact title is in the parent's `.scifi.json`. `clean_name` (Rust) and `cleanName` (TypeScript) share their test cases. A stored title is only used while it still fits its file name, so a file renamed in Explorer shows its new name. Without that file you see the file name. Nothing else depends on it.
 - **Page ids** are in the parent's `.scifi.json` and travel with moves, trash and restore. `storage.ensureId(ref)` makes one when it is missing.
 - **Encodings.** UTF-8 with or without a marker, UTF-16 and Windows-1252 all open. Line endings are kept. A file that was not UTF-8 is copied to history as it was before its first save.
 
@@ -232,6 +232,10 @@ A feature is a folder in `src/features/<name>/` with `index.ts` exporting `insta
 - `registerRichPart({ extensions, markdown })`: new editor nodes **with** their Markdown reader and writer, and a round-trip test.
 - `registerCommands(...)`, `addPanel(name, Component)` (opens when `app.panel.value = name`), `addPageTool(id, order, Component)`, `slots.appMenu`.
 - `editors.get(tab.key)`: the editor of a tab. `app.settings.value.more.<name>`: small remembered things.
+
+**Take the focus at once.** Whatever opens a panel, field or page moves the focus in `useLayoutEffect` or directly in the key handler, never in `useEffect`, a timer or TipTap's `focus` command. Otherwise the keys someone types right after a shortcut land in the page behind it and change a note. `keys typed right after a shortcut go where they should` tests this in the real window.
+
+**Look at the real window.** Pictures of the page alone missed three bugs that `npm run shots -- --real` showed: white behind the glass, keys lost to the page, and a page shown for a moment without its words.
 
 Heavy parts (three.js, loaders, highlighters) are loaded with `import()` when first used, so the window opens fast.
 

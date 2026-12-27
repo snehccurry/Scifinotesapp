@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon } from './Icon';
 
 /** A panel over the page. Keeps the focus inside, closes with Escape or a click outside, and gives the focus back. */
@@ -14,7 +14,8 @@ export function Dialog({ title, onClose, children, wide, bare, focusInside }: {
   focusInside?: boolean;
 }) {
   const el = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // Before the next key can arrive: keys typed right after a shortcut must not land in the page behind.
+  useLayoutEffect(() => {
     const d = el.current!, back = document.activeElement as HTMLElement | null;
     d.showModal();
     return () => { d.close(); back?.focus?.(); };

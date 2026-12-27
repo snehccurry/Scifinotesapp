@@ -73,7 +73,7 @@ kbd {
 .hint { color: var(--muted); padding: var(--s2) var(--s3); }
 
 ::-webkit-scrollbar { width: 11px; height: 11px; }
-::-webkit-scrollbar-thumb { background: var(--line-strong); background-clip: padding-box; border: 3px solid transparent; border-radius: 6px; }
+::-webkit-scrollbar-thumb { background: var(--line); background-clip: padding-box; border: 3px solid transparent; border-radius: 6px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--accent-dim); background-clip: padding-box; border: 3px solid transparent; }
 ::-webkit-scrollbar-corner { background: transparent; }
 

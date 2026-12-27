@@ -1,7 +1,7 @@
 import { defaultKeymap, history, historyKeymap, moveLineDown, moveLineUp } from '@codemirror/commands';
 import { indentUnit } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
-import { drawSelection, EditorView, highlightActiveLine, keymap } from '@codemirror/view';
+import { drawSelection, EditorView, highlightActiveLine, keymap, placeholder } from '@codemirror/view';
 import type { EditorOptions, PageEditor } from '../types';
 import { backspace, dedentBlock, INDENT, insertStamp, pythonEnter, tab, toggleBullet } from './keys';
 
@@ -21,6 +21,7 @@ export function plainEditor(o: EditorOptions): PageEditor {
         history(),
         drawSelection(),
         highlightActiveLine(),
+        placeholder('Start writing'),
         EditorView.lineWrapping,
         EditorState.tabSize.of(4),
         EditorState.lineSeparator.of('\n'),

@@ -56,14 +56,17 @@ export class App {
       await this.openPage(this.host.page, { newTab: true });
       return;
     }
-    for (const r of settings.tabs) if (this.page(r)) await this.openPage(r, { newTab: true, quiet: true });
+    // A page is open in one place at a time, and its own window comes first.
+    const apart = new Set(settings.windows.map((w) => w.page));
+    for (const r of settings.tabs) if (this.page(r) && !apart.has(r)) await this.openPage(r, { newTab: true, quiet: true });
     const front = this.tabs.value.find((t) => t.session.ref === settings.active) ?? this.tabs.value[0];
     if (front) this.activate(front.key);
     else {
       const all = this.tree.value.flatMap((n) => n.sections);
       const at = all.find((s) => s.ref === settings.section) ?? all.find((s) => s.pages.length) ?? all[0];
       this.showSection(at?.ref ?? null);
-      if (at?.pages[0]) await this.openPage(at.pages[0].ref, { quiet: true });
+      const first = at?.pages.find((p) => !apart.has(p.ref));
+      if (first) await this.openPage(first.ref, { quiet: true });
     }
   }
 
@@ -267,6 +270,8 @@ export class App {
     this.renaming.value = s;
   }
   async newPage(kind: PageKind = this.settings.value.newPage, text = '') {
+    // Making the file takes a moment. Keys typed until then must not end up in the page that was open.
+    (globalThis.document?.activeElement as HTMLElement | null)?.blur?.();
     let sec = this.section.value;
     if (!sec) {
       sec = await this.change(async () => {

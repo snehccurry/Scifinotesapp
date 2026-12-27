@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 
 /** Type a name in place: Enter or leaving keeps it, Escape puts the old one back. */
 export function NameField({ value, label, onDone }: { value: string; label: string; onDone(name: string | null): void }) {
@@ -8,7 +8,7 @@ export function NameField({ value, label, onDone }: { value: string; label: stri
     done.current = true;
     onDone(v);
   };
-  useEffect(() => { el.current?.focus(); el.current?.select(); }, []);
+  useLayoutEffect(() => { el.current?.focus(); el.current?.select(); }, []);
   return (
     <input ref={el} class="name-field" defaultValue={value} aria-label={label} maxLength={200} spellcheck={false} autocomplete="off"
       onClick={(e) => e.stopPropagation()} onDblClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}

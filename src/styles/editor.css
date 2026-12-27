@@ -5,20 +5,22 @@
 .plain-editor.cm-editor { flex: 1; font-size: var(--text-size); }
 .page-body .plain-editor.cm-editor.cm-focused { outline: 0; }
 .plain-editor .cm-scroller { font-family: var(--font-mono); line-height: 1.6; overflow: visible; }
-.plain-editor .cm-content { padding: 4px 0 40vh; caret-color: var(--accent); }
+.plain-editor .cm-content { padding: 4px 0 72px; caret-color: var(--accent); }
 .plain-editor .cm-line { padding: 0 4px 0 0; }
 .page-body .plain-editor .cm-activeLine { background: none; }
 .page-body .plain-editor.cm-focused .cm-activeLine { background: linear-gradient(90deg, var(--hover), transparent 70%); }
+.page-body .plain-editor .cm-placeholder { color: var(--muted); }
 .page-body .plain-editor .cm-cursor { border-left: 2px solid var(--accent); }
 .page-body .plain-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
 .page-body .plain-editor .cm-selectionBackground { background: var(--select); }
 
 /* -------------------------------------------------------------- rich pages */
 .rich-editor { flex: 1; display: flex; flex-direction: column; }
-.ProseMirror { flex: 1; position: relative; outline: 0; font-size: var(--text-size); line-height: 1.62; white-space: break-spaces; overflow-wrap: anywhere; font-variant-ligatures: none; caret-color: var(--accent); padding: 4px 0 40vh; }
+.ProseMirror { flex: 1; position: relative; outline: 0; font-size: var(--text-size); line-height: 1.62; white-space: break-spaces; overflow-wrap: anywhere; font-variant-ligatures: none; caret-color: var(--accent); padding: 4px 0 72px; }
 .ProseMirror > * { max-width: 76ch; }
 .ProseMirror > * + * { margin-top: 0.75em; }
 :where(.ProseMirror) p { margin: 0; }
+.ProseMirror > p:only-child:has(> br:only-child)::before { content: "Start writing"; float: left; height: 0; color: var(--muted); pointer-events: none; }
 .ProseMirror :is(h1, h2, h3, h4, h5, h6) { margin: 1.35em 0 0; color: var(--strong); font-family: var(--font-title); font-weight: 600; line-height: 1.28; }
 .ProseMirror > :is(h1, h2, h3):first-child { margin-top: 0.2em; }
 .ProseMirror :is(h1, h2, h3, h4, h5, h6) + * { margin-top: 0.4em; }

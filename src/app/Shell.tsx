@@ -1,4 +1,4 @@
-import { useEffect } from 'preact/hooks';
+import { useLayoutEffect } from 'preact/hooks';
 import type { App } from '../core/app';
 import { run } from '../core/commands';
 import { Dialog } from './Dialog';
@@ -27,8 +27,8 @@ function Empty({ app }: { app: App }) {
 export function Shell({ app }: { app: App }) {
   const s = app.settings.value, alone = app.host.page !== null, w = width.value;
   const narrow = w < NARROW, stacked = !narrow && w < STACK;
-  useEffect(() => { app.narrow.value = narrow; if (!narrow) app.drawer.value = false; }, [narrow]);
-  useEffect(() => {
+  useLayoutEffect(() => { app.narrow.value = narrow; if (!narrow) app.drawer.value = false; }, [narrow]);
+  useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.look = s.look;
     root.dataset.motion = s.motion;

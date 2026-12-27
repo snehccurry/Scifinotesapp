@@ -98,6 +98,8 @@ export function Pages({ app }: { app: App }) {
   const press = useRef<{ timer?: ReturnType<typeof setTimeout>; held: boolean }>({ held: false });
   const click = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const picker = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => { list.current?.querySelector('.is-here')?.scrollIntoView({ block: 'nearest' }); }, [open, sec?.ref, sec?.pages.length]);
   useEffect(() => () => { clearTimeout(press.current.timer); clearTimeout(click.current); }, []);
 
   const menu = (e: MouseEvent, p: PageMeta) => showMenu(e, p.title, [
@@ -144,7 +146,7 @@ export function Pages({ app }: { app: App }) {
         <h2 data-color={sec?.color ?? undefined}><i class="tag" />{sec?.title ?? 'Pages'}</h2>
         {sec && <button type="button" class="tool" title="New page or import" aria-label="New page or import" aria-haspopup="menu" onClick={newMenu}><Icon name="more" /></button>}
       </header>
-      <div class="rows" onKeyDown={rowKeys}>
+      <div class="rows" ref={list} onKeyDown={rowKeys}>
         {sec?.pages.map((p) => (
           <div key={p.ref} class={`row is-page${p.ref === open ? ' is-here' : ''}`} data-row role="button" tabIndex={0} aria-current={p.ref === open ? 'page' : undefined}
             onPointerDown={(e) => down(e, p)} onPointerUp={up} onPointerLeave={up} onPointerCancel={up}

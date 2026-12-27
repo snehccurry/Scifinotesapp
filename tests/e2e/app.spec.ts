@@ -87,6 +87,32 @@ test('makes, names, moves to trash and brings back a page', async () => {
   await expect.poll(() => peek(`${dir}/page.md`)).toBe('Buy string\n');
 });
 
+test('keys typed right after a shortcut go where they should', async () => {
+  run = await launch({ home: oldNotes() });
+  const { page } = run, ref = 'Physics/Waves/Doppler effect.txt';
+  await page.getByRole('textbox', { name: 'Page text' }).click();
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('wave e');
+  await expect(page.getByRole('combobox')).toHaveValue('wave e');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Page title' }).filter({ visible: true })).toHaveValue('Wave equation');
+  // Going back and forth, no page ever shows without its words, not even for one frame.
+  const bare = await page.evaluate(async () => {
+    const rows = [...document.querySelectorAll<HTMLElement>('.row.is-page')];
+    let bare = 0, on = true;
+    const look = () => { if (document.querySelector('.page:not([hidden]) .page-body')?.childElementCount === 0) bare++; if (on) requestAnimationFrame(look); };
+    look();
+    for (let i = 0; i < 4; i++) {
+      rows[i % 2].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    on = false;
+    return bare;
+  });
+  expect(bare).toBe(0);
+  expect(read(ref)).toBe('pitch\r\n');
+});
+
 test('words typed right before closing are saved, and the window comes back as it was', async () => {
   const home = oldNotes();
   run = await launch({ home });
@@ -97,10 +123,14 @@ test('words typed right before closing are saved, and the window comes back as i
   await page.keyboard.type('last words');
   await run.close();
   expect(read('Physics/Waves/Doppler effect.txt')).toBe('pitch\r\nlast words');
+  const place = () => JSON.parse(fs.readFileSync(path.join(run!.config, 'settings.json'), 'utf8')).bounds;
+  const before = place();
   run = await launch({ home, config: run.config });
   ({ page } = run);
   await expect(page.getByRole('slider', { name: 'Window opacity' })).toHaveAttribute('aria-valuenow', '69');
   await expect(page.getByRole('tab', { name: 'Doppler effect' })).toBeVisible();
+  await run.close();
+  expect(place()).toEqual(before); // it must not creep a few pixels each time
 });
 
 test('a page in its own window follows a rename and closes with the app', async () => {

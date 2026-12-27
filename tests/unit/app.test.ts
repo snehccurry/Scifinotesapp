@@ -24,6 +24,11 @@ describe('opening pages', () => {
     expect(app.section.value).toBe('Physics/Waves');
     expect(open()).toEqual([SHM]);
   });
+  it('leaves a page alone that is open in its own window', async () => {
+    const b = new App(s, new WebHost({ tabs: [WAVE, SHM], active: WAVE, windows: [{ page: WAVE, bounds: null }] }));
+    await b.start();
+    expect(b.tabs.value.map((t) => t.session.ref)).toEqual([SHM]);
+  });
   it('opens here, in a new tab, or goes to the tab that has it', async () => {
     await app.openPage(WAVE);
     expect(open()).toEqual([WAVE]);

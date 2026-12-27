@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'screen.ps1');
 
 
-/** @param {[number, number, number, number]} box  @param {'light' | 'dark' | 'magenta'} kind */
+/** @param {[number, number, number, number]} box  @param {'light' | 'dark' | 'red' | 'black'} kind */
 export async function slide(box, kind = 'light') {
   const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-File', script], { env: { ...process.env, SLIDE_BOX: box.join(','), SLIDE_KIND: kind }, stdio: ['pipe', 'pipe', 'pipe'] });
   let err = '';

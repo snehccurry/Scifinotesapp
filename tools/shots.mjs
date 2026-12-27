@@ -15,7 +15,10 @@ const real = process.argv.includes('--real'), only = process.argv.slice(2).find(
 fs.mkdirSync(out, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const page = (p, title) => p.locator('.row.is-page', { hasText: title }).click();
+const page = async (p, title) => {
+  await p.locator('.row.is-page', { hasText: title }).click();
+  await p.waitForFunction((t) => document.querySelector('.page:not([hidden]) .page-title')?.value === t, title);
+};
 const RICH = 'Wave equation';
 
 /** name, width, height, look, opacity, slide, what to do first. A new screen gets a line here. */
@@ -33,6 +36,9 @@ const SCREENS = [
   ['settings', 900, 700, 'glass', 72, 'light', (p) => p.keyboard.press('Control+,')],
   ['shortcuts', 1160, 740, 'dark', 88, 'light', (p) => p.keyboard.press('F1')],
   ['menu', 1160, 740, 'glass', 72, 'light', (p) => p.locator('.row.is-section', { hasText: 'Waves' }).click({ button: 'right' })],
+  ['undo', 820, 620, 'glass', 72, 'light', async (p) => { await p.locator('.row.is-page', { hasText: 'Doppler' }).focus(); await p.keyboard.press('Delete'); }],
+  ['question', 820, 620, 'glass', 72, 'light', async (p) => { await p.locator('.row.is-section', { hasText: 'Waves' }).focus(); await p.keyboard.press('Delete'); }],
+  ['naming', 820, 620, 'dark', 88, 'light', (p) => p.keyboard.press('Control+n')],
   ['empty', 1160, 740, 'dark', 88, 'light', (p) => p.keyboard.press('Control+w')],
 ].filter(([name]) => !only || name.includes(only));
 
@@ -77,7 +83,7 @@ async function headless() {
 /** The sample notes as real files. */
 async function notes(home) {
   const { fill } = await import('../src/dev/sample.ts');
-  const clean = (t) => t.replace(/[\\/:*?"<>|]/g, '').trim();
+  const clean = (t) => t.replace(/(?<=\w)[/\\|:](?=\w)/g, '-').replace(/[\\/:*?"<>|]/g, '').trim();
   const add = (dir, key, name, value) => {
     const f = path.join(home, dir, '.scifi.json');
     const m = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : { v: 1 };
@@ -103,10 +109,11 @@ async function notes(home) {
 async function inWindow() {
   const { launch, throwaway } = await import('./launch.mjs');
   const { slide } = await import('./screen.mjs');
-  const X = 60, Y = 60, home = throwaway('notes');
+  // Windows adds an invisible 8 px edge for resizing, so the window can be seen from 8 px further right.
+  const X = 60, Y = 60, EDGE = 8, home = throwaway('notes');
   await notes(home);
   for (const [name, w, h, look, opacity, behind, act] of SCREENS) {
-    const back = await slide([X, Y, w, h], behind);
+    const back = await slide([X + EDGE, Y, w, h], behind);
     // Pinned, so it opens above the slide.
     const run = await launch({ home, settings: { look, opacity, pinned: true, bounds: { x: X, y: Y, w, h } } });
     try {
@@ -115,13 +122,16 @@ async function inWindow() {
       await sleep(500);
       await back.grab(path.join(out, `real-${name}.png`));
       if (name === 'glass' || name === 'ghost') {
-        // The empty part of the page over pure magenta: the colour must come through by exactly what the meter says.
-        await back.kind('magenta');
-        await sleep(300);
-        const [r, g] = await back.grab(path.join(out, 'check.png'));
-        fs.rmSync(path.join(out, 'check.png'));
-        const through = Math.round(((r - g) / 255) * 100);
-        const ok = Math.abs(through - (100 - opacity)) <= 6;
+        // One empty spot of the page, over red and then over black: the red must come through by what the meter says.
+        const spot = async (kind) => {
+          await back.kind(kind);
+          await sleep(300);
+          const [red] = await back.grab(path.join(out, 'check.png'));
+          fs.rmSync(path.join(out, 'check.png'));
+          return red;
+        };
+        const through = Math.round((((await spot('red')) - (await spot('black'))) / 255) * 100);
+        const ok = Math.abs(through - (100 - opacity)) <= 2;
         console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${through} % of the slide comes through with the meter at ${opacity} %`);
         if (!ok) problems.push(`${name}: the glass is not see-through as the meter says`);
       }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { App, Tab } from '../core/app';
 import type { SaveState } from '../core/session';
 import { plainEditor } from '../editor/plain/plain';
@@ -23,9 +23,10 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
   const host = useRef<HTMLDivElement>(null), title = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<PageEditor | undefined>(undefined);
   const [seen, setSeen] = useState(here); // editors are made when their tab is first looked at
-  useEffect(() => { if (here) setSeen(true); }, [here]);
+  useLayoutEffect(() => { if (here) setSeen(true); }, [here]);
 
-  useEffect(() => {
+  // In the same frame as the title, so a page never shows without its words and no typed key is lost.
+  useLayoutEffect(() => {
     if (!seen || !host.current) return;
     const make = session.format === 'md' ? richEditor : plainEditor;
     const ed = make({
@@ -48,7 +49,7 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
   }, [session]);
 
   const want = app.wantTitle.value === tab.key;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!here) return;
     if (want) {
       title.current?.focus();
@@ -62,7 +63,7 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
     const t = title.current;
     if (t) { t.style.height = '0'; t.style.height = `${t.scrollHeight}px`; }
   };
-  useEffect(() => { if (title.current) { title.current.value = shown; fit(); } }, [shown, here]);
+  useLayoutEffect(() => { if (title.current) { title.current.value = shown; fit(); } }, [shown, here]);
   useEffect(() => {
     if (!title.current || typeof ResizeObserver === 'undefined') return;
     let w = 0;
