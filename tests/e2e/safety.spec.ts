@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { throwaway } from '../../tools/launch.mjs';
-import { act, files, make, open, past, peek, put, read, row, section, SMALL, start, state, title, words } from './help';
+import { act, files, make, open, past, peek, put, read, row, section, SMALL, snap, start, state, title, words } from './help';
 
 const shelf = () => put(throwaway('notes'), {
   'N/S/Rich/page.md': 'First words.\n',
@@ -13,7 +13,7 @@ const shelf = () => put(throwaway('notes'), {
   'N/T/Other.txt': 'x',
 });
 
-test('killed in the middle of typing: every page is whole, and at most the last second is gone', async () => {
+test('killed in the middle of typing: the page is whole, and what was saved is still there', async () => {
   const home = shelf();
   let run = await start({ home, settings: SMALL });
   await open(run.page, 'Rich');
@@ -46,9 +46,12 @@ test('a folder that cannot be written: it says so, keeps the words, and gives th
     await page.keyboard.type(' Not on the disk.');
     await expect(page.getByRole('alert')).toContainText('Your words are still here');
     await expect(state(page)).toHaveText('Not saved yet');
+    await snap(page, 'not-saved');
     expect(read('N/S/Rich/page.md')).toBe('First words.\n');
     // Closing asks first, and staying is possible.
     await page.locator('.titlebar').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 8000 });
+    await snap(page, 'leave');
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
     await expect(words(page)).toHaveText('First words. Not on the disk.');
     await run.kill();
@@ -58,6 +61,7 @@ test('a folder that cannot be written: it says so, keeps the words, and gives th
   run = await start({ home, config: run.config });
   ({ page } = run);
   await expect(page.getByRole('dialog', { name: 'Some words were not saved' })).toContainText('Not on the disk.');
+  await snap(page, 'rescue');
   await page.getByRole('button', { name: 'Keep as a page' }).click();
   await expect(title(page)).toHaveValue('Rich (not saved before)');
   expect(read('N/S/Rich (not saved before)/page.md')).toBe('First words. Not on the disk.\n');
@@ -80,12 +84,14 @@ test('files changed, renamed and deleted by another program', async () => {
   await page.keyboard.type(' Mine.');
   await expect(page.getByRole('alert')).toContainText('also changed outside');
   expect(read('N/S/Rich/page.md')).toBe('Theirs.\n');
+  await snap(page, 'conflict');
   await page.getByRole('button', { name: 'Keep what’s here' }).click();
   await expect.poll(() => read('N/S/Rich/page.md')).toBe('Second words. Mine.\n');
   expect(past('N/S/Rich/.history')).toContain('Theirs.\n');
   // Deleted there: the page can be made again.
   fs.renameSync(path.join(home, 'N/S/Rich'), path.join(home, 'gone'));
   await expect(page.getByRole('alert')).toContainText('file is gone', { timeout: 12_000 });
+  await snap(page, 'gone');
   await page.getByRole('button', { name: 'Make the page again' }).click();
   await expect.poll(() => peek('N/S/Rich/page.md')).toBe('Second words. Mine.\n');
 });
@@ -127,6 +133,7 @@ test('long and odd names', async () => {
   expect(made).toHaveLength(names.length + 1);
   await expect.poll(() => made.map((f) => /words (\d)/.exec(read(`N/S/${f}`))?.[1]).filter(Boolean).sort()).toEqual([...names.keys()].map(String));
   expect(read('N/S/Plain.txt')).toBe('one\r\ntwo\r\n'); // "plain" is another page than "Plain"
+  await snap(page, 'names');
   for (const n of [names[1], names[7]]) await expect(row(page, n)).toBeVisible();
 });
 

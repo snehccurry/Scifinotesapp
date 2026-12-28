@@ -41,6 +41,11 @@ export const past = (dir: string) => {
   return fs.existsSync(at) ? fs.readdirSync(at).filter((f) => fs.statSync(path.join(at, f)).isFile()).sort().reverse().map((f) => fs.readFileSync(path.join(at, f), 'utf8')) : [];
 };
 
+/** A picture for looking at, when SCIFI_SHOTS names a folder: states that `npm run shots` cannot make. */
+export const snap = async (page: Page, name: string) => {
+  if (process.env.SCIFI_SHOTS) await page.screenshot({ path: path.join(process.env.SCIFI_SHOTS, `test-${name}.png`) });
+};
+
 export const words = (page: Page) => page.getByRole('textbox', { name: 'Page text' }).filter({ visible: true });
 export const title = (page: Page) => page.getByRole('textbox', { name: 'Page title' }).filter({ visible: true });
 export const row = (page: Page, name: string) => page.locator('.row.is-page', { hasText: name });

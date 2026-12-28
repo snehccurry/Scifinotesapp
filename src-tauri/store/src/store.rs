@@ -11,8 +11,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
-use std::sync::Arc;
-use std::time::SystemTime;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 pub const PAGE_FILE: &str = "page.md";
 pub const FILES_DIR: &str = "files";
@@ -88,6 +88,7 @@ pub struct Store {
     root: PathBuf,
     pub(crate) imports: HashMap<String, transfer::Import>,
     lock: Lock,
+    newest: Mutex<SystemTime>,
 }
 
 /// One child of a folder, with what Windows already told us about it while listing: with thousands of pages,
@@ -207,12 +208,20 @@ impl Store {
     pub fn open(root: &Path) -> Result<Store> {
         fs::create_dir_all(root)?;
         let root = fs::canonicalize(root)?;
-        Ok(Store { lock: Lock::new(&root), root, imports: HashMap::new() })
+        Ok(Store { lock: Lock::new(&root), root, imports: HashMap::new(), newest: Mutex::new(SystemTime::UNIX_EPOCH) })
     }
 
     /// A counter that goes up after every change made through this app.
     pub fn changes(&self) -> Arc<AtomicU64> {
         self.lock.changes()
+    }
+
+    /// The age for something new. Lists are sorted by age, and Windows' clock for files stands still for up to 16 ms,
+    /// so two things made right after each other could change places.
+    fn age(&self) -> SystemTime {
+        let mut last = self.newest.lock().unwrap_or_else(|e| e.into_inner());
+        *last = SystemTime::now().max(*last + Duration::from_millis(1));
+        *last
     }
 
     /// Held by everything that changes notes. Calls inside calls are fine.
@@ -345,7 +354,7 @@ impl Store {
     pub fn create_notebook(&self, title: &str) -> Result<String> {
         let _one = self.hold();
         let name = free_name(&self.root, &clean_name(title), "", None);
-        fs::create_dir(self.root.join(&name))?;
+        files::create_dir_at(&self.root.join(&name), self.age())?;
         let _ = self.add("", &name, Self::card(title, &name), None);
         Ok(name)
     }
@@ -354,7 +363,7 @@ impl Store {
         let _one = self.hold();
         let dir = self.existing(notebook, 1)?;
         let name = free_name(&dir, &clean_name(title), "", None);
-        fs::create_dir(dir.join(&name))?;
+        files::create_dir_at(&dir.join(&name), self.age())?;
         let _ = self.add(notebook, &name, Self::card(title, &name), None);
         Ok(join_ref(notebook, &name))
     }
@@ -365,6 +374,7 @@ impl Store {
 
     pub(crate) fn create_page_at(&self, section: &str, title: &str, kind: Kind, text: &str, when: Option<SystemTime>) -> Result<PageMeta> {
         let _one = self.hold();
+        let when = Some(when.unwrap_or_else(|| self.age()));
         let dir = self.existing(section, 2)?;
         let stem = clean_name(title);
         let name = match kind {

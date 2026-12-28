@@ -62,6 +62,7 @@ const SCREENS = [
   ['insert-small', 460, 560, 'dark', 88, 'light', async (p) => { await page(p, RICH); await end(p); await p.keyboard.type('/he'); }],
   ['link', 900, 700, 'dark', 88, 'light', async (p) => { await page(p, RICH); await end(p); await p.keyboard.type('See [[pen'); }],
   ['link-panel', 900, 700, 'glass', 72, 'light', async (p) => { await page(p, RICH); await end(p); await p.keyboard.press('Control+l'); await p.keyboard.type('example.org'); }],
+  ['bubble', 900, 700, 'dark', 88, 'light', async (p) => { await page(p, RICH); await end(p); await p.keyboard.type('[site](https://example.org/a/long/address) and [[Not there]] '); await words(p).getByText('Not there').click(); }],
   ['tags', 900, 700, 'dark', 88, 'light', async (p) => { await page(p, RICH); await end(p); await p.keyboard.type('#e'); }],
   ['find', 900, 700, 'glass', 72, 'light', async (p) => { await page(p, RICH); await p.keyboard.press('Control+h'); await p.keyboard.type('the'); await sleep(200); }],
   ['find-small', 460, 560, 'dark', 88, 'light', async (p) => { await page(p, RICH); await p.keyboard.press('Control+h'); await p.keyboard.type('the'); await sleep(200); }],
@@ -149,9 +150,10 @@ async function inWindow() {
   const { launch, throwaway } = await import('./launch.mjs');
   const { slide } = await import('./screen.mjs');
   // Windows adds an invisible 8 px edge for resizing, so the window can be seen from 8 px further right.
-  const X = 60, Y = 60, EDGE = 8, home = throwaway('notes');
-  await notes(home);
+  const X = 60, Y = 60, EDGE = 8;
   for (const [name, w, h, look, opacity, behind, act] of SCREENS) {
+    const home = throwaway('notes'); // new for every picture: some of them change the notes
+    await notes(home);
     const back = await slide([X + EDGE, Y, w, h], behind);
     // Pinned, so it opens above the slide.
     const run = await launch({ home, settings: { look, opacity, pinned: true, bounds: { x: X, y: Y, w, h } } });

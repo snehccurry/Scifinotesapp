@@ -288,6 +288,22 @@ fn nothing_outside_the_folder_can_be_reached() {
 }
 
 #[test]
+fn things_made_in_the_same_moment_stay_in_that_order() {
+    let t = Tmp::new("moment");
+    let s = Store::open(&t.0).unwrap();
+    let names: Vec<String> = (0..30).rev().map(|i| format!("Day {i}")).collect();
+    for n in &names {
+        s.create_notebook(n).unwrap();
+        s.create_section("Day 29", n).unwrap();
+        s.create_page("Day 29/Day 29", n, if n.ends_with('5') { Kind::Plain } else { Kind::Rich }, "").unwrap();
+    }
+    let tree = Store::open(&t.0).unwrap().tree();
+    assert_eq!(tree.iter().map(|x| &x.title).collect::<Vec<_>>(), names.iter().collect::<Vec<_>>());
+    assert_eq!(tree[0].sections.iter().map(|x| &x.title).collect::<Vec<_>>(), names.iter().collect::<Vec<_>>());
+    assert_eq!(tree[0].sections[0].pages.iter().map(|x| &x.title).collect::<Vec<_>>(), names.iter().collect::<Vec<_>>());
+}
+
+#[test]
 fn order_and_colours_are_remembered_and_optional() {
     let t = old_notes();
     let mut s = t.open();

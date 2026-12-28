@@ -100,15 +100,19 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
       {state.is === 'conflict' && (
         <div class="banner" role="alert">
           <Icon name="alert" /><p>This page was also changed outside the app. The one you don’t pick is kept in the page’s history.</p>
-          <button type="button" onClick={() => void session.resolve('mine').catch((e) => app.tell(app.words(e), { tone: 'bad' }))}>Keep what’s here</button>
-          <button type="button" onClick={() => void session.resolve('theirs').then((t) => t !== null && editor.current?.setText(t)).catch((e) => app.tell(app.words(e), { tone: 'bad' }))}>Use the other one</button>
+          <div>
+            <button type="button" onClick={() => void session.resolve('mine').catch((e) => app.tell(app.words(e), { tone: 'bad' }))}>Keep what’s here</button>
+            <button type="button" onClick={() => void session.resolve('theirs').then((t) => t !== null && editor.current?.setText(t)).catch((e) => app.tell(app.words(e), { tone: 'bad' }))}>Use the other one</button>
+          </div>
         </div>
       )}
       {state.is === 'gone' && (
         <div class="banner" role="alert">
           <Icon name="alert" /><p>This page’s file is gone: it was moved, renamed or deleted outside the app. Your words are still here.</p>
-          <button type="button" onClick={() => void app.putBack(tab)}>Make the page again</button>
-          <button type="button" onClick={() => void app.closeTab(tab.key)}>Close it</button>
+          <div>
+            <button type="button" onClick={() => void app.putBack(tab)}>Make the page again</button>
+            <button type="button" onClick={() => void app.closeTab(tab.key)}>Close it</button>
+          </div>
         </div>
       )}
       {state.is === 'failed' && (

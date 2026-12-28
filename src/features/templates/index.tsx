@@ -52,7 +52,7 @@ function TemplatesPanel({ app }: { app: App }) {
   };
   return (
     <SplitDialog title="New page from a template" onClose={close} now={now} onPick={setNow} onEnter={make} empty=""
-      items={[...mine.map((p) => ({ key: p.ref, title: p.title, side: p.kind === 'plain' ? 'Plain page' : '', group: 'Yours' })), ...BUILT_IN.map((t) => ({ key: t.title, title: t.title, side: t.about, group: 'Ready to use' }))]}
+      items={[...mine.map((p) => ({ key: p.ref, title: p.title, about: p.kind === 'plain' ? 'Plain page' : 'Page', group: 'Yours' })), ...BUILT_IN.map((t) => ({ key: t.title, title: t.title, about: t.about, group: 'Ready to use' }))]}
       foot={<><small>{mine.length ? 'Yours are the pages in the notebook “Templates”.' : 'To add your own, choose “Save as template” in a page’s menu.'}</small><span class="grow" /><button type="button" class="solid" onClick={make}>Make the page</button></>}>
       {text && <Preview app={app} {...text} label="What the page starts with" />}
     </SplitDialog>

@@ -113,7 +113,7 @@ Physics/                              notebook
 
 ### Rules for writing
 
-1. Only `store/src/files.rs` writes: temporary file beside the target, flush to disk, rename over it. The creation time is kept, because pages sort by it. `killed_while_saving_the_page_is_always_whole` stops the writer at random moments, and `full_disk.rs` lets every single step fail in turn.
+1. Only `store/src/files.rs` writes: temporary file beside the target, flush to disk, rename over it. The creation time is kept, because pages sort by it. New things get an age later than the last one made (`Store::age`), because Windows' file clock stands still for a moment and two of the same age would change places. `killed_while_saving_the_page_is_always_whole` stops the writer at random moments, and `full_disk.rs` lets every single step fail in turn.
 2. Opening never writes. Saving the same words never writes. `opening_and_reading_old_notebooks_changes_nothing` checks every byte and time stamp.
 3. Before a save replaces text, the old text goes to history if five minutes have passed, or always with `keep`. Use `keep` before anything big: replace all, restore, import over.
 4. A save names the version it started from (`rev`). If the file has changed since, nothing is written and the person chooses. The other text goes to history. The look and the write happen under one lock (`lock.rs`, an empty file in the PC's temporary folder), so two copies of the app cannot both think they were first. Other programs do not know the lock; for them the file is looked at once more right before it is replaced.

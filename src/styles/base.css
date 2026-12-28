@@ -71,7 +71,7 @@ kbd {
 
 .grow { flex: 1; align-self: stretch; min-width: 0; }
 .hint { color: var(--muted); padding: var(--s2) var(--s3); }
-.hint.is-flush { padding-inline: 0; }
+.hint.is-flush { padding: var(--s2) 0 0; margin-bottom: 0; }
 
 ::-webkit-scrollbar { width: 11px; height: 11px; }
 ::-webkit-scrollbar-thumb { background: var(--line); background-clip: padding-box; border: 3px solid transparent; border-radius: 6px; }

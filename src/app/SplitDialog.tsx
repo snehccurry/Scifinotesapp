@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Dialog } from './Dialog';
 
-export interface SplitItem { key: string; title: string; side?: string; group?: string }
+export interface SplitItem { key: string; title: string; side?: string; /** A line of its own below the title. */ about?: string; group?: string }
 
 /** A list on the left and what is picked on the right: page history, templates. */
 export function SplitDialog({ title, items, now, onPick, onEnter, onClose, empty, foot, children }: {
@@ -35,7 +35,7 @@ export function SplitDialog({ title, items, now, onPick, onEnter, onClose, empty
             {items.map((x, i) => (
               <>
                 {x.group && x.group !== items[i - 1]?.group && <h3 key={`g${x.group}`}>{x.group}</h3>}
-                <div key={x.key} class="hit" role="option" tabIndex={x.key === now ? 0 : -1} aria-selected={x.key === now} onClick={() => onPick(x.key)} onDblClick={onEnter}><span>{x.title}</span>{x.side && <small>{x.side}</small>}</div>
+                <div key={x.key} class="hit" role="option" tabIndex={x.key === now ? 0 : -1} aria-selected={x.key === now} onClick={() => onPick(x.key)} onDblClick={onEnter}><span>{x.title}</span>{x.side && <small>{x.side}</small>}{x.about && <p>{x.about}</p>}</div>
               </>
             ))}
           </div>

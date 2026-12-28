@@ -55,6 +55,23 @@ pub fn set_created(f: &File, when: SystemTime) {
     let _ = (f, when, FileTimes::new());
 }
 
+/// Make a folder with this age.
+pub fn create_dir_at(path: &Path, when: SystemTime) -> std::io::Result<()> {
+    fs::create_dir(path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const WRITE_ATTRIBUTES: u32 = 0x100;
+        const FOLDER: u32 = 0x0200_0000; // FILE_FLAG_BACKUP_SEMANTICS: without it Windows opens no folders
+        if let Ok(f) = OpenOptions::new().access_mode(WRITE_ATTRIBUTES).custom_flags(FOLDER).open(path) {
+            set_created(&f, when);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = when;
+    Ok(())
+}
+
 pub fn temp_beside(path: &Path) -> PathBuf {
     path.with_file_name(format!(".~{}", unique()))
 }

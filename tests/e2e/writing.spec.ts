@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { throwaway } from '../../tools/launch.mjs';
-import { act, files, make, open, past, peek, png, put, read, row, section, SMALL, start, title, wav, words } from './help';
+import { act, files, make, open, past, peek, png, put, read, row, section, SMALL, snap, start, title, wav, words } from './help';
 
 const DIR = 'Physics/Waves';
 const shelf = () => put(throwaway('notes'), {
@@ -175,6 +175,7 @@ test('brings in a folder from another app, with its pictures and links', async (
   await act(page, 'import files');
   await page.getByLabel('Folder to import').setInputFiles(path.join(from, 'Trip'));
   await expect(page.getByText('This makes 3 pages:')).toBeVisible();
+  await snap(page, 'import-plan');
   await page.getByRole('button', { name: 'Bring them in' }).click();
   await expect(page.getByText('Brought in 3 pages.')).toBeVisible();
   const day = files(run.home).find((f) => f.endsWith('Day 1/page.md'))!, dir = path.dirname(day);
@@ -206,6 +207,7 @@ test('a template, a plain page that becomes a page, and a page dragged to anothe
   await page.mouse.down();
   await page.mouse.move(a.x + 60, a.y + 10, { steps: 4 });
   await page.mouse.move(b.x + 50, b.y + b.height / 2, { steps: 6 });
+  await snap(page, 'drag');
   await page.mouse.up();
   await expect.poll(() => fs.existsSync(path.join(run.home, 'Physics/Optics/Pendulum/files/swing 1.png'))).toBe(true);
   expect(fs.existsSync(path.join(run.home, `${DIR}/Pendulum`))).toBe(false);

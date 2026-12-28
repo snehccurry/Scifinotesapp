@@ -104,6 +104,14 @@ describe('pages', () => {
     readdress(e.editor.view, '[[Later]]', '../Later/page.md#p=k9', 'Later');
     expect(e.text()).toBe('[Later](../Later/page.md#p=k9)\n');
   });
+  it('a link typed the Markdown way becomes one, and what follows it does not', () => {
+    const e = rich('see [site](https://example.org/a\n');
+    e.focus('end');
+    const { view } = e.editor, end = view.state.selection.from;
+    expect(view.someProp('handleTextInput', (f) => f(view, end, end, ')', () => view.state.tr.insertText(')')))).toBe(true);
+    view.dispatch(view.state.tr.insertText(' now'));
+    expect(e.text()).toBe('see [site](https://example.org/a) now\n');
+  });
   it('pasted web pages leave everything behind but their words', () => {
     const e = rich('');
     e.editor.view.pasteHTML('<h2 onclick="x()">Hi</h2><script>bad()</script><img src="https://a.b/c.png"><p style="color:red">ok <a href="javascript:x()">j</a> <a href="https://a.b">w</a></p><object data="https://a.b"></object><table><tr><th>a<th>b<tr><td>1<td>2</table>');

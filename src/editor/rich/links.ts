@@ -28,6 +28,13 @@ export const Wiki = Node.create<{ page: PageContext | null }>({
         if (!title) return null;
         const link = to && state.schema.marks.link.create({ href: page!.address(to) });
         state.tr.replaceWith(range.from, range.to, link ? state.schema.text(title, [link]) : state.schema.nodes.wiki.create({ source: match[0] }));
+        if (link) state.tr.removeStoredMark(link); // what is typed next is not part of it
+      },
+    }), new InputRule({ // `[words](https://...)`, typed the Markdown way
+      find: /(?<!!)\[([^[\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s()]+)\)$/,
+      handler: ({ state, range, match }) => {
+        const link = state.schema.marks.link.create({ href: match[2] });
+        state.tr.replaceWith(range.from, range.to, state.schema.text(match[1], [link])).removeStoredMark(link);
       },
     })];
   },
