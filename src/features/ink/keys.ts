@@ -1,0 +1,20 @@
+// The keys of the ink studio, for its help and for the list of all shortcuts. They only work while a drawing is open.
+export const KEYS: { id: string; title: string; keys: string[] }[] = [
+  { id: 'tools', title: 'Pen, highlighter, eraser', keys: ['P', 'H', 'E'] },
+  { id: 'tools2', title: 'Shape, select', keys: ['S', 'V'] },
+  { id: 'size', title: 'Thinner, thicker', keys: ['[', ']'] },
+  { id: 'colours', title: 'The nine colours', keys: ['1', '…', '9'] },
+  { id: 'enter', title: 'Place the shape in the middle', keys: ['Enter'] },
+  { id: 'walk', title: 'Select the next line, or the one before', keys: ['N', 'Shift+N'] },
+  { id: 'nudge', title: 'Move it. With Shift: only a little', keys: ['Arrows'] },
+  { id: 'resize', title: 'Bigger, smaller', keys: ['Ctrl+Up', 'Ctrl+Down'] },
+  { id: 'copy', title: 'Copy it beside itself', keys: ['Ctrl+D'] },
+  { id: 'clip', title: 'Copy, cut, paste', keys: ['Ctrl+C', 'Ctrl+X', 'Ctrl+V'] },
+  { id: 'all', title: 'Select everything, delete', keys: ['Ctrl+A', 'Delete'] },
+  { id: 'undo', title: 'Undo, redo', keys: ['Ctrl+Z', 'Ctrl+Y'] },
+  { id: 'zoom', title: 'Nearer, further, fit the width', keys: ['+', '-', '0'] },
+  { id: 'see', title: 'See all of it', keys: ['F'] },
+  { id: 'hand', title: 'Move the sheet while it is down', keys: ['Space'] },
+  { id: 'out', title: 'Stop, let go of the tool', keys: ['Esc'] },
+  { id: 'done', title: 'Save and go back to the page', keys: ['Ctrl+Enter'] },
+];

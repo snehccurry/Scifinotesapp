@@ -2,7 +2,7 @@
 //
 //   npm run shots                  the built interface over a drawn slide, headless: nothing opens on the screen
 //   npm run shots -- --real        the real window over a real slide, plus the check that the glass is see-through
-//   npm run shots -- [--real] ghost    only the pictures whose name contains "ghost"
+//   npm run shots -- [--real] ghost,film   only the pictures whose name contains one of these
 //
 // They are saved in shots/ (or SCIFI_SHOTS). All notes in them are made up (src/dev/sample.ts).
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = process.env.SCIFI_SHOTS ?? path.join(repo, 'shots');
-const real = process.argv.includes('--real'), only = process.argv.slice(2).find((a) => !a.startsWith('--'));
+const real = process.argv.includes('--real'), only = process.argv.slice(2).find((a) => !a.startsWith('--'))?.split(',');
 fs.mkdirSync(out, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,6 +52,34 @@ const studio = (example, more) => async (p) => {
 const spot = async (p, x, y) => { const b = await p.locator('.studio-stage').boundingBox(); return [b.x + b.width * x, b.y + b.height * y]; };
 const pull = async (p, points, let_go = true) => { for (const [i, q] of points.entries()) { await p.mouse.move(...(await spot(p, ...q)), { steps: 8 }); if (!i) await p.mouse.down(); } if (let_go) await p.mouse.up(); await sleep(400); };
 const done3d = async (p) => { await p.getByRole('button', { name: 'Done' }).click(); await p.waitForSelector('.studio', { state: 'detached' }); await sleep(600); };
+
+/** The ink studio over a page, with some ink drawn by a mouse. Points are in dots from the corner of the sheet. */
+const ink = (more, draw = true) => async (p) => {
+  await page(p, RICH);
+  await words(p).press('Control+End');
+  await p.keyboard.press('Control+Shift+I');
+  await p.waitForSelector('.studio.is-ink .ink-sheet', { timeout: 30_000 });
+  await sleep(300);
+  if (draw) await sketch(p);
+  await more?.(p);
+  await sleep(300);
+};
+const line = async (p, points) => {
+  const b = await p.locator('.ink-sheet').boundingBox(), k = Math.min(1, b.width / 860);
+  for (const [i, [x, y]] of points.entries()) { await p.mouse.move(b.x + x * k, b.y + y * k, { steps: i ? 2 : 1 }); if (!i) await p.mouse.down(); }
+  await p.mouse.up();
+};
+const curve = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
+const sketch = async (p) => {
+  await p.keyboard.press('h'); await line(p, curve(8, (t) => [96 + t * 200, 62 + Math.sin(t * 3) * 3]));
+  await p.keyboard.press('s'); await p.locator('.options').getByRole('radio', { name: 'Arrow' }).click();
+  await line(p, [[90, 240], [700, 240]]); await line(p, [[90, 330], [90, 120]]);
+  await p.keyboard.press('p'); await p.keyboard.press('1'); await line(p, curve(90, (t) => [90 + t * 560, 240 - 78 * Math.exp(-t * 1.1) * Math.sin(t * 21)]));
+  await p.keyboard.press('7');
+  const w = (x, y, s, pts) => pts.map(([a, b]) => [x + a * s, y + b * s]);
+  for (const l of [w(104, 44, 10, [[0, 0], [0.8, 3], [1.6, 0.8], [2.4, 3], [3.2, 0]]), w(142, 44, 10, [[2, 0.8], [1, 0.2], [0, 1.4], [0.6, 2.8], [1.8, 2.2], [2, 0.6], [2.1, 2.6], [2.8, 2.9]]), w(172, 44, 10, [[0, 0.2], [1, 3], [2, 0.2]]), w(196, 44, 10, [[0, 1.6], [1.8, 1.4], [1.4, 0.2], [0.3, 0.6], [0.1, 2.2], [1, 3], [2.2, 2.5]])]) await line(p, curve(l.length * 4, (t) => { const i = Math.min(l.length - 2, Math.floor(t * (l.length - 1))), f = t * (l.length - 1) - i; return [l[i][0] + (l[i + 1][0] - l[i][0]) * f, l[i][1] + (l[i + 1][1] - l[i][1]) * f]; }));
+};
+const doneInk = async (p) => { await p.getByRole('button', { name: 'Done' }).click(); await p.waitForSelector('.studio', { state: 'detached' }); await sleep(600); };
 
 /** name, width, height, look, opacity, slide, what to do first. A new screen gets a line here. */
 const SCREENS = [
@@ -129,9 +157,21 @@ const SCREENS = [
   ['3d-page', 1160, 740, 'dark', 88, 'light', studio('Rocket', done3d)],
   ['3d-page-glass', 900, 700, 'glass', 72, 'light', studio('Spring', async (p) => { await done3d(p); await block(p, 'scene').locator('img').click(); await sleep(300); })],
   ['3d-page-small', 460, 560, 'glass', 72, 'light', studio('House', async (p) => { await done3d(p); await block(p, 'scene').locator('img').scrollIntoViewIfNeeded(); await block(p, 'scene').hover(); await block(p, 'scene').locator('.scene-look').click(); await sleep(700); })],
+  ['ink-first', 1160, 740, 'dark', 88, 'light', ink(null, false)],
+  ['ink-first-smallest', 360, 320, 'dark', 88, 'light', ink(null, false)],
+  ['ink-draw', 1160, 740, 'dark', 88, 'light', ink()],
+  ['ink-draw-glass', 900, 700, 'glass', 72, 'light', ink()],
+  ['ink-draw-small', 460, 560, 'glass', 72, 'light', ink()],
+  ['ink-white', 900, 700, 'dark', 88, 'light', ink(async (p) => { await p.getByRole('button', { name: 'Paper', exact: true }).click(); await p.getByRole('menuitemcheckbox', { name: 'White' }).click(); await p.getByRole('button', { name: 'Paper', exact: true }).click(); await p.getByRole('menuitemcheckbox', { name: 'Squares' }).click(); })],
+  ['ink-picked', 900, 700, 'glass', 72, 'light', ink(async (p) => { await p.keyboard.press('v'); await line(p, [[84, 30], [250, 26], [260, 92], [88, 96], [80, 40]]); })],
+  ['ink-erase', 900, 700, 'dark', 88, 'light', ink(async (p) => { await p.keyboard.press('e'); await line(p, [[330, 160], [330, 320]]); })],
+  ['ink-help', 900, 700, 'glass', 72, 'light', ink(async (p) => { await p.keyboard.press('F1'); }, false)],
+  ['ink-page', 1160, 740, 'dark', 88, 'light', ink(async (p) => { await doneInk(p); await block(p, 'ink').locator('img').click(); })],
+  ['ink-page-glass', 900, 700, 'glass', 72, 'light', ink(doneInk)],
+  ['ink-over', 900, 700, 'dark', 88, 'light', async (p) => { await film_(p); await block(p, 'image').nth(1).scrollIntoViewIfNeeded(); await sleep(400); await block(p, 'image').nth(1).locator('img').click(); await p.getByRole('button', { name: 'Draw on it' }).click(); await p.waitForSelector('.ink-sheet img'); await sleep(400); await p.keyboard.press('4'); await line(p, curve(40, (t) => [560 + 90 * Math.cos(t * 6.6), 180 + 60 * Math.sin(t * 6.6)])); await sleep(300); }],
   ['naming', 820, 620, 'dark', 88, 'light', (p) => p.keyboard.press('Control+n')],
   ['empty', 1160, 740, 'dark', 88, 'light', (p) => p.keyboard.press('Control+w')],
-].filter(([name]) => !only || name.includes(only));
+].filter(([name]) => !only || only.some((o) => name.includes(o)));
 
 /** The film, the sound and the drawings of the sample page, made once. */
 const { sampleFiles } = await import('./film.ts');
@@ -146,7 +186,8 @@ const listen = (p, name) => {
 async function headless() {
   const { chromium } = await import('@playwright/test');
   const { preview } = await import('vite');
-  const server = await preview({ root: repo, preview: { port: 5178, host: '127.0.0.1' }, logLevel: 'error' });
+  // SCIFI_URL: a server that runs already, such as `npm run dev`.
+  const url = process.env.SCIFI_URL, server = url ? null : await preview({ root: repo, preview: { port: 5178, host: '127.0.0.1' }, logLevel: 'error' });
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] });
   const slide = (dark) => `<style>body{margin:0;background:${dark ? '#0c1016' : '#fff'};color:${dark ? '#ebf0f4' : '#111418'};font:600 58px 'Segoe UI'}p{margin:60px 40px 0}small{font:300 27px 'Segoe UI';position:fixed;left:40px;bottom:34px}</style>
     <p>Waves &amp; Oscillations</p><svg width="1400" height="420"><path fill="none" stroke="#c2410c" stroke-width="9" d="M${Array.from({ length: 350 }, (_, i) => `${i * 4} ${210 + 150 * Math.exp(-i / 200) * Math.sin(i / 16)}`).join('L')}"/></svg><small>Every oscillation loses a little energy each cycle</small>`;
@@ -155,7 +196,7 @@ async function headless() {
     const p = await ctx.newPage();
     await p.addInitScript((f) => { window.sampleFiles = f; }, files);
     listen(p, name);
-    await p.goto(`http://127.0.0.1:5178/?${new URLSearchParams({ look, opacity: String(opacity) })}`);
+    await p.goto(`${url ?? 'http://127.0.0.1:5178'}/?${new URLSearchParams({ look, opacity: String(opacity) })}`);
     await p.waitForSelector('.shell');
     await act?.(p);
     await sleep(400);
@@ -173,7 +214,7 @@ async function headless() {
     await ctx.close();
   }
   await browser.close();
-  await server.close();
+  await server?.close();
 }
 
 /** The sample notes as real files. */

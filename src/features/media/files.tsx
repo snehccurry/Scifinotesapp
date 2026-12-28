@@ -13,7 +13,7 @@ const ICON: Record<FileKind, IconName> = { image: 'picture', video: 'video', aud
 const media = (f: FileInfo) => ['image', 'video', 'audio'].includes(f.kind);
 
 /** A kind of drawing: its own file, the picture of it, and the other files it needs, such as 3D models. */
-export interface Drawn { type: string; name: string; /** The ending of its file. */ file: string; picture: string; needs?(page: string, file: string): Promise<string[]> }
+export interface Drawn { type: string; icon?: IconName; name: string; /** The ending of its file. */ file: string; picture: string; needs?(page: string, file: string): Promise<string[]> }
 export const drawn: Drawn[] = [];
 
 /** One line of the list: a file, or a drawing with its picture. */
@@ -28,7 +28,7 @@ export function rows(list: FileInfo[]): Row[] {
     const title = f.name.slice(0, -d.file.length), p = list.find((x) => x.name.toLowerCase() === (title + d.picture).toLowerCase());
     taken.add(f.name);
     if (p) taken.add(p.name);
-    out.push({ key: f.name, title, files: p ? [f, p] : [f], what: d.name, size: f.size + (p?.size ?? 0), picture: p?.name ?? null, icon: 'cube', block: { type: d.type, src: p?.name ?? title + d.picture, alt: title, data: { file: f.name } } });
+    out.push({ key: f.name, title, files: p ? [f, p] : [f], what: d.name, size: f.size + (p?.size ?? 0), picture: p?.name ?? null, icon: d.icon ?? 'cube', block: { type: d.type, src: p?.name ?? title + d.picture, alt: title, data: { file: f.name } } });
   }
   for (const f of list) if (!taken.has(f.name)) out.push({ key: f.name, title: f.name, files: [f], what: '', size: f.size, picture: f.kind === 'image' ? f.name : null, icon: ICON[f.kind], block: media(f) ? blockOf(f) : null });
   return out;

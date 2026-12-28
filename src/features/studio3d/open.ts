@@ -6,6 +6,7 @@ import { ensureRich } from '../../app/insert';
 import { follow } from '../../core/names';
 import type { Ref } from '../../storage/types';
 import type { Tab } from '../../core/app';
+import { followPages, movers } from '../media/drawing';
 import type { Source } from './drawing';
 
 export const PANEL = 'studio3d';
@@ -13,19 +14,13 @@ export const opening = signal<Source | null>(null);
 /** Filled in by the open studio: save, then close. False when somebody wants to stay. */
 export const studio: { leave: ((ask: boolean) => Promise<boolean>) | null } = { leave: null };
 
-/** Told about every page that gets another name or place. */
-export const movers: ((from: Ref, to: Ref) => void)[] = [];
-const listening = new WeakSet<App>();
-/** A page can get its name while the studio is still loading: someone types a title, presses Enter and starts to draw. */
-export function followPages(app: App) {
-  if (listening.has(app)) return;
-  listening.add(app);
-  app.onMoved.push((from, to) => { if (opening.value) opening.value.page = follow(opening.value.page, from, to); movers.forEach((f) => f(from, to)); });
-}
+/** The page may get its name while the studio is still loading. */
+const hear = (from: Ref, to: Ref) => { if (opening.value) opening.value.page = follow(opening.value.page, from, to); };
 
 export function openStudio(app: App, source: Source) {
   if (app.panel.value === PANEL) return;
   followPages(app);
+  if (!movers.includes(hear)) movers.push(hear);
   opening.value = source;
   app.panel.value = PANEL;
 }

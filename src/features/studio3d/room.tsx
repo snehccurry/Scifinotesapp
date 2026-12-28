@@ -1,6 +1,7 @@
 // The panel that loads the studio.
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { editorOf } from '../../app/PageView';
+import { Sorry } from '../../app/Sorry';
 import type { App } from '../../core/app';
 import { shown } from '../media/block';
 import { opening } from './open';
@@ -21,6 +22,6 @@ export function StudioPanel({ app }: { app: App }) {
     (document.activeElement as HTMLElement | null)?.blur?.(); // keys typed while it loads are not for the page behind
     void import('./studio').then((m) => setView(() => m.StudioView), () => setBad(true));
   }, []);
-  if (bad) return <section class="studio" aria-label="3D drawing"><div class="studio-sorry"><p>The 3D studio could not be loaded. Close the app and start it again.</p><button type="button" class="solid" onClick={() => close()}>Back to the page</button></div></section>;
+  if (bad) return <Sorry label="3D drawing" title="The 3D studio did not open" onBack={() => close()}>Close the app and start it again. Your page is safe.</Sorry>;
   return View && source ? <View app={app} source={source} onClose={close} /> : <section class="studio" aria-busy="true" aria-label="3D drawing" />;
 }

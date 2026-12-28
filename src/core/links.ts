@@ -59,9 +59,11 @@ export function pageAt(tree: NotebookNode[], from: Ref, href: string): PageMeta 
   if (wiki) return byTitle(tree, from, wiki[1]);
   if (!isPageLink(href)) return null;
   const all = pagesOf(tree), id = idIn(href);
-  const known = id && all.find((p) => p.id === id);
-  if (known) return known;
+  const known = id ? all.filter((p) => p.id === id) : [];
+  if (known.length === 1) return known[0];
   const place = placeOf(from, href)?.toLowerCase();
+  // A notebook brought back from a backup stands beside the one it was made of, with the same ids: links stay inside it.
+  if (known.length) return known.find((p) => p.ref.toLowerCase() === place) ?? known.find((p) => p.ref.split('/')[0] === from.split('/')[0]) ?? known[0];
   const there = place && all.find((p) => p.ref.toLowerCase() === place);
   if (there) return there;
   const parts = href.split('#')[0].split('/').map(unescapeUrl).filter((p) => p.toLowerCase() !== 'page.md');

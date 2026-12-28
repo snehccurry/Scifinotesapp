@@ -10,6 +10,7 @@ import { readEmbed, type Embed } from '../../format/embed';
 import { makeCodec, splitFront } from '../../format/markdown';
 import type { PageMeta, Ref } from '../../storage/types';
 import { clock, cropOf, trimOf } from '../media/maths';
+import { layersOf } from '../media/over';
 
 export interface RenderOptions {
   /** The address for a picture. */
@@ -52,20 +53,22 @@ export function renderPage(page: PageMeta, text: string, o: RenderOptions, doc: 
   const embed = (e: Embed) => {
     const wide = Number(e.data.width), fig = el('figure'), width = wide > 0 && wide <= 100 ? `${wide}%` : '';
     if (['left', 'right', 'center'].includes(String(e.data.align))) fig.dataset.align = String(e.data.align);
-    const picture = (name: string, alt: string) => { const i = el('img'); i.setAttribute('src', o.picture(page.ref, name)); i.alt = alt; return i; };
+    const picture = (name: string, alt: string, part = '') => { const i = el('img'); i.setAttribute('src', o.picture(page.ref, name) + part); i.alt = alt; return i; };
     if (isPicture(e.src)) {
-      const img = picture(e.src, e.alt), crop = cropOf(e.data), shape = o.sizes?.get(sizeKey(page.ref, e.src));
+      // Ink is written on clear paper: on white it gets darker colours. See svgOf in features/ink/draw.ts.
+      const img = picture(e.src, e.alt, e.type === 'ink' ? '#print' : ''), crop = cropOf(e.data), shape = o.sizes?.get(sizeKey(page.ref, e.src)), over = layersOf(e).map((n) => { const i = picture(n, ''); i.className = 'over'; return i; });
       if (crop && shape) {
         // A window over the picture, in a way that every browser and printer knows.
-        const [x, y, w, h] = crop, box = el('div', 'crop', img), ratio = (shape * w) / h;
+        const [x, y, w, h] = crop, box = el('div', 'crop', img, ...over), ratio = (shape * w) / h;
         box.style.width = width || '100%';
         if (!width) box.style.maxWidth = `${Math.round(26 * ratio)}rem`;
         box.style.aspectRatio = String(Math.round(ratio * 1000) / 1000);
-        Object.assign(img.style, { width: `${1e4 / w}%`, left: `${(-100 * x) / w}%`, top: `${(-100 * y) / h}%` });
+        for (const i of [img, ...over]) Object.assign(i.style, { width: `${1e4 / w}%`, height: over.length ? `${1e4 / h}%` : '', left: `${(-100 * x) / w}%`, top: `${(-100 * y) / h}%` });
         fig.append(box);
       } else {
-        if (width) img.style.width = width;
-        fig.append(img);
+        const box = over.length ? el('div', 'inked', img, ...over) : img;
+        if (width) box.style.width = width;
+        fig.append(box);
       }
     } else if (e.type === 'video' || e.type === 'audio') {
       const v = el(e.type as 'video');
@@ -182,7 +185,7 @@ export const SHEET = `
 .doc .table{overflow-x:auto}.doc table{border-collapse:collapse}
 .doc th,.doc td{border:1px solid #c6d4db;padding:.35em .7em;text-align:left;vertical-align:top}.doc th{background:#eef4f6}
 .doc [data-align=center]{text-align:center}.doc [data-align=right]{text-align:right}
-.doc img,.doc video{max-width:100%;height:auto}.doc .crop{position:relative;overflow:hidden;max-width:100%;display:inline-block}.doc .crop img{position:absolute;max-width:none}.doc figcaption{color:#5b6b76;font-size:.88em}
+.doc img,.doc video{max-width:100%;height:auto}.doc .crop{position:relative;overflow:hidden;max-width:100%;display:inline-block}.doc .crop img{position:absolute;max-width:none}.doc .inked{position:relative;display:inline-block;max-width:100%}.doc .inked img{display:block}.doc .inked[style*=width] img:first-child{width:100%}.doc .inked .over{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none}.doc figcaption{color:#5b6b76;font-size:.88em}
 .doc nav ol{columns:2 260px}.doc nav h2{font-size:1em}
 .doc .on-paper{display:none}
 .doc .tok-keyword{color:#7a2fb0}.doc .tok-string,.doc .tok-string2{color:#0a6b3d}.doc .tok-comment{color:#64757f;font-style:italic}

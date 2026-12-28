@@ -6,15 +6,19 @@ import { Icon, type IconName } from '../../app/Icon';
 import { showMenu, type MenuItem } from '../../app/Menu';
 import type { EditorHooks } from '../../editor/hooks';
 import { isRich } from '../../editor/rich/rich';
-import { openElsewhere, setData, showFile, type Shown } from './block';
+import { address, openElsewhere, setData, showFile, type Shown } from './block';
 import { openCrop } from './crop';
 import { alignOf, cropOf, stepWidth, widthOf } from './maths';
+import { layersOf } from './over';
 import { wideNow } from './picture';
 import { players } from './player';
 import { openView, shownAt } from './view';
 
 /** What other kinds of block have in this bar: a drawing can be opened, and has a name instead of a caption. */
 export const barFor = new Map<string, (s: Shown) => { name: string; caption: string; open: { icon: IconName; label: string; run(): void }; more?: MenuItem[] }>();
+
+/** More buttons in the bar over a picture. */
+export const pictureTools: ((s: Shown) => { icon: IconName; label: string; on?: boolean; run(): void; more?: MenuItem[] })[] = [];
 
 const chosen = signal<{ s: Shown; seen: number } | null>(null);
 let seen = 0;
@@ -41,13 +45,12 @@ export function barHooks(): EditorHooks {
 async function copyPicture(s: Shown) {
   try {
     const img = s.dom.querySelector('img')!, c = document.createElement('canvas'), [x, y, w, h] = cropOf(s.embed.value.data) ?? [0, 0, 100, 100];
-    const whole = new Image();
-    whole.crossOrigin = 'anonymous';
-    whole.src = img.src;
-    await whole.decode();
-    const W = whole.naturalWidth || 1200, H = whole.naturalHeight || 800;
+    const read = async (src: string) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.src = src; await i.decode(); return i; };
+    // Ink alone is copied as it is made for other apps, with paper behind it.
+    const whole = await read(img.src.replace(/#clear$/, '')), W = whole.naturalWidth || 1200, H = whole.naturalHeight || 800, all = [whole];
+    for (const n of layersOf(s.embed.value)) all.push(await read(address(s, n)));
     [c.width, c.height] = [Math.max(1, Math.round((W * w) / 100)), Math.max(1, Math.round((H * h) / 100))];
-    c.getContext('2d')!.drawImage(whole, (-W * x) / 100, (-H * y) / 100, W, H);
+    for (const i of all) c.getContext('2d')!.drawImage(i, (-W * x) / 100, (-H * y) / 100, W, H);
     const blob = await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('This picture is too big to copy.'))), 'image/png'));
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
     s.app.tell('Copied. Paste it in any app.');
@@ -63,7 +66,7 @@ const Do = ({ icon, label, on, menu, run }: { icon: IconName; label: string; on?
 export function MediaBar() {
   const c = chosen.value;
   if (!c || !c.s.dom.isConnected || c.s.dom.dataset.state || !c.s.ctx.editable) return null;
-  const { s } = c, e = s.embed.value, picture = e.type === 'image', sound = e.type === 'audio', side = alignOf(e.data), player = players.get(s), extra = barFor.get(e.type)?.(s);
+  const { s } = c, e = s.embed.value, picture = e.type === 'image', sound = e.type === 'audio', side = alignOf(e.data), player = players.get(s), extra = barFor.get(e.type)?.(s), tools = picture ? pictureTools.map((f) => f(s)) : [];
   if (!picture && !player && !extra) return null; // it is being recorded
   const at = () => {
     const r = s.dom.querySelector('.media-frame')?.getBoundingClientRect(), view = s.dom.closest('.page-scroll')?.getBoundingClientRect();
@@ -76,7 +79,7 @@ export function MediaBar() {
   const more = (m: MouseEvent) => {
     const items: MenuItem[] = [
       ...(sound ? [] : [{ label: 'As wide as the page', checked: widthOf(e.data) === 100, run: () => setData(s, { width: 100 }) }, { label: 'Its own size', checked: widthOf(e.data) === null, run: () => setData(s, { width: undefined }) }, 'line' as const]),
-      ...(extra?.more ?? []),
+      ...(extra?.more ?? []), ...tools.flatMap((t) => t.more ?? []),
       ...(picture || extra ? [
         { label: 'Copy picture', icon: 'copy' as const, run: () => void copyPicture(s) },
         ...(cropOf(e.data) ? [{ label: 'Show the whole picture', icon: 'picture' as const, run: () => setData(s, { crop: undefined }) }] : []),
@@ -104,6 +107,7 @@ export function MediaBar() {
         <i class="bar-line" />
       </>}
       {extra ? <Do icon={extra.open.icon} label={extra.open.label} run={extra.open.run} /> : picture ? <Do icon="crop" label="Crop" on={!!cropOf(e.data)} run={() => openCrop(s)} /> : <Do icon="trim" label="Choose what is played" on={player!.trimming()} run={() => { player!.trim(!player!.trimming()); chosen.value = { s, seen: ++seen }; }} />}
+      {tools.map((t) => <Do key={t.label} icon={t.icon} label={t.label} on={t.on} run={t.run} />)}
       <Do icon="caption" label={extra ? extra.caption : sound ? 'Name' : 'Caption'} run={caption} />
       {picture && <Do icon="full" label="Full view  (Space)" run={() => openView(s)} />}
       <Do icon="more" label="More" menu run={more} />

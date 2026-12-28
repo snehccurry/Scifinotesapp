@@ -2,7 +2,8 @@
 // checked, because the file may come from anywhere; what is not understood is kept and written back.
 import { NEAREST, FARTHEST, tidyView, type View } from './camera';
 import { clamp, type Vec2, type Vec3 } from './maths';
-import { BIGGEST, COLORS, LIGHT, LOOKS, MOODS, NAMES, SHAPES, SMALLEST, walk, type Back, type Common, type Light, type Look, type Scene, type Thing } from './model';
+import { isColor } from '../../core/colors';
+import { BIGGEST, LIGHT, LOOKS, MOODS, NAMES, SHAPES, SMALLEST, walk, type Back, type Common, type Light, type Look, type Scene, type Thing } from './model';
 
 export const VERSION = 1;
 /** More than this is not a drawing somebody made, and could stop the window. */
@@ -17,7 +18,6 @@ const list = (v: unknown, min: number, max: number): unknown[] => { if (!Array.i
 const vec3 = (v: unknown, min?: number): Vec3 => list(v, 3, 3).map((n) => num(n, min)) as Vec3;
 const vec2 = (v: unknown): Vec2 => list(v, 2, 2).map((n) => num(n)) as Vec2;
 const words = (v: unknown, most: number): string => { if (typeof v !== 'string') throw new BadDrawing('words are missing'); return [...v].slice(0, most).join(''); };
-export const isColor = (v: unknown): v is string => typeof v === 'string' && ((COLORS as readonly string[]).includes(v) || /^#[0-9a-f]{6}$/i.test(v));
 /** A file of the same page, never a path. */
 export const isFileName = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200 && !/[/\\:\u0000-\u001f]/.test(v) && !v.startsWith('.');
 

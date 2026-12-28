@@ -44,6 +44,15 @@ describe('links between pages', () => {
     expect(at('../../../../Windows/x')).toBeNull();
     expect(at('https://example.org/Lenses')).toBeNull();
   });
+  it('stays inside a notebook that came back from a backup beside its original', () => {
+    const copy = structuredClone(tree[0]) as typeof tree[0];
+    copy.ref = 'P (backup)';
+    for (const x of copy.sections) { x.ref = x.ref.replace('P/', 'P (backup)/'); for (const p of x.pages) p.ref = p.ref.replace('P/', 'P (backup)/'); }
+    const at = (from: string, href: string) => pageAt([...tree, copy], from, href)?.ref;
+    expect(at('P (backup)/Optics/Lenses.txt', '../Waves/Wave%20equation/page.md#p=w1')).toBe('P (backup)/Waves/Wave equation');
+    expect(at('P (backup)/Optics/Lenses.txt', '../Old%20place/Wave%20equation/page.md#p=w1')).toBe('P (backup)/Waves/Wave equation');
+    expect(at('P/Optics/Lenses.txt', '../Old%20place/Wave%20equation/page.md#p=w1')).toBe('P/Waves/Wave equation');
+  });
   it('knows a page from a website from everything else', () => {
     expect(['../a/page.md', 'b.txt', '#p=x', 'https://a.b', 'files/a.png', 'javascript:x', '//a.b/c', 'c:/x', ''].map(isPageLink)).toEqual([true, true, true, false, false, false, false, false, false]);
     expect(['https://a.b', 'HTTP://a', 'mailto:a@b.c', 'file:///c:/x', 'javascript:x', 'ms-settings:x'].map(isWebLink)).toEqual([true, true, true, false, false, false]);

@@ -2,12 +2,15 @@
 // loaded when somebody opens a drawing.
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { effect, useSignal, useSignalEffect } from '@preact/signals';
+import { Hues, Pick } from '../../app/Choose';
 import { Dialog } from '../../app/Dialog';
 import { Icon, type IconName } from '../../app/Icon';
+import { Sorry } from '../../app/Sorry';
 import { showMenu, type MenuItem } from '../../app/Menu';
 import { width } from '../../app/viewport';
 import type { App } from '../../core/app';
 import { pick } from '../media/block';
+import { Do, Rows, Steps_, StudioTop } from '../media/studio-top';
 import { sameView, type Side as SideName } from './camera';
 import { Drawing, type Source } from './drawing';
 import { EXAMPLES } from './examples';
@@ -20,7 +23,7 @@ import { add, sheetTurn, type Vec3 } from './maths';
 import { find, SHAPES, type NewThing, type Scene, type ShapeKind } from './model';
 import { BadModel, kindOf, MODEL_FILES, readModel, sizeToFit } from './models';
 import { studio } from './open';
-import { Hues, Pick, Side } from './panel';
+import { Side } from './panel';
 import { Stage } from './stage';
 import { hint, Start } from './start';
 import { Studio, type DrawOn, type ToolId } from './state';
@@ -47,7 +50,7 @@ export function StudioView({ app, source, onClose }: { app: App; source: Source;
     }, (e) => { if (!gone) setBad(app.words(e)); });
     return () => { gone = true; d.letGo(); };
   }, []);
-  if (bad) return <section class="studio" aria-label="3D drawing"><div class="studio-sorry"><Icon name="alert" size={28} /><h2>This drawing can’t be opened</h2><p>{bad} Its file is still with the page, and nothing was changed.</p><button type="button" class="solid" autofocus onClick={() => onClose()}>Back to the page</button></div></section>;
+  if (bad) return <Sorry label="3D drawing" title="This drawing can’t be opened" onBack={() => onClose()}>{bad} Its file is still with the page, and nothing was changed.</Sorry>;
   return at ? <Room app={app} d={at.d} s={at.s} source={source} onClose={onClose} /> : <section class="studio" aria-busy="true" aria-label="3D drawing" />;
 }
 
@@ -209,25 +212,19 @@ function Room({ app, d, s, source, onClose }: { app: App; d: Drawing; s: Studio;
   });
 
   const tool = s.tool.value, ready = !!hands && !sorry.value, empty = !s.scene.value.things.length, say = hint(s, touch.value, tiny || s.screen.value.h < 260), first = empty && tool.id === 'select' && !s.o.readOnly;
-  const saving = d.readOnly ? 'Only to look at' : closing.value ? 'Saving' : { new: '', saved: 'Saved', saving: 'Saving', failed: 'Not saved' }[d.state.value];
   const toggleSide = () => { side.value = !side.value; if (!narrow) s.keep({ side: side.value }); };
-  const Do = ({ icon, label, off, on, menu, run }: { icon: IconName; label: string; off?: boolean; on?: boolean; menu?: boolean; run(e: MouseEvent): void }) => <button type="button" class={`tool${on ? ' is-on' : ''}`} disabled={off} aria-pressed={on} aria-haspopup={menu ? 'menu' : undefined} aria-label={label} title={label} onClick={run}><Icon name={icon} /></button>;
   const open = (e: MouseEvent, label: string, items: MenuItem[]) => showMenu(e.currentTarget as HTMLElement, label, items);
   void s.step.value;
   return (
     <section class={`studio${narrow ? ' is-narrow' : ''}${s.busy.value ? ' is-busy' : ''}`} aria-label={`3D drawing ${d.name.value}`} aria-busy={closing.value}>
-      <header class="studio-top">
-        <button type="button" class="studio-done" disabled={closing.value} title="Save and go back to the page  (Ctrl+Enter)" onClick={() => void leave(true)}><Icon name="back" />Done</button>
-        <input class="studio-name" type="text" aria-label="Name of the drawing" maxLength={120} value={d.name.value} readOnly={d.readOnly} onBlur={(e) => { d.rename(e.currentTarget.value); e.currentTarget.value = d.name.value; }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') { if (e.key === 'Escape') e.currentTarget.value = d.name.value; e.preventDefault(); e.stopPropagation(); host.current?.focus(); } }} />
-        {!tiny && <span class={`studio-state${d.state.value === 'failed' ? ' is-bad' : ''}`} role="status" title={d.why.value}>{saving}</span>}
-        <div class="grow" />
-        {!s.o.readOnly && <><Do icon="undo" label={s.steps.back ? `Undo: ${s.steps.back}  (Ctrl+Z)` : 'Undo  (Ctrl+Z)'} off={!s.steps.back} run={() => s.undo()} /><Do icon="redo" label={s.steps.forward ? `Redo: ${s.steps.forward}  (Ctrl+Y)` : 'Redo  (Ctrl+Y)'} off={!s.steps.forward} run={() => s.redo()} /><i class="bar-line" /></>}
+      <StudioTop d={d} closing={closing.value} tiny={tiny} done={() => void leave(true)} back={() => host.current?.focus()}>
+        {!s.o.readOnly && <Steps_ steps={s.steps} undo={() => s.undo()} redo={() => s.redo()} />}
         <Do icon="eye" label="Look from" menu run={(e) => open(e, 'Look from', views())} />
         {!tiny && <Do icon="export" label="Save as another file" menu run={(e) => open(e, 'Save as another file', exports_())} />}
         {!tiny && <Do icon="help" label="How it works  (?)" run={() => { help.value = true; }} />}
         {tiny && <Do icon="more" label="More" menu run={(e) => open(e, 'More', [...exports_(), 'line', { label: 'How it works', icon: 'help', run: () => { help.value = true; } }])} />}
         <Do icon="sliders" label={side.value ? 'Hide the details' : 'Show the details'} on={side.value} run={toggleSide} />
-      </header>
+      </StudioTop>
       <div class="studio-body">
         {!s.o.readOnly && (
           <div class="studio-tools" role="toolbar" aria-label="Tools" aria-orientation={narrow ? 'horizontal' : 'vertical'}>
@@ -248,7 +245,7 @@ function Room({ app, d, s, source, onClose }: { app: App; d: Drawing; s: Studio;
           {ready && <Options s={s} />}
           {ready && first && <Start s={s} open={example} />}
           {ready && <Words s={s} hands={hands!} />}
-          {sorry.value && <div class="studio-sorry" role="alert"><Icon name="alert" size={28} /><p>{sorry.value}</p></div>}
+          {sorry.value && <div class="sorry" role="alert"><Icon name="alert" size={28} /><p>{sorry.value}</p></div>}
           {ready && d.readOnly && d.why.value && <p class="studio-note">{d.why.value}</p>}
           {d.odd > 0 && !d.readOnly && ready && <p class="studio-note">{d.odd === 1 ? 'One thing' : `${d.odd} things`} in this drawing can’t be shown here. {d.odd === 1 ? 'It is' : 'They are'} kept as {d.odd === 1 ? 'it is' : 'they are'}.</p>}
           {say && !first && ready && <p class="studio-hint" role="status">{say}</p>}
@@ -296,8 +293,8 @@ function Help({ onClose }: { onClose(): void }) {
   return (
     <Dialog title="How the 3D studio works" onClose={onClose} wide>
       <div class="help3d">
-        <section><h3>With the mouse or a finger</h3><dl>{rows.map(([a, b]) => <div key={a}><dt>{b}</dt><dd>{a}</dd></div>)}</dl></section>
-        <section><h3>Keys</h3><dl>{KEYS.map((k) => <div key={k.title}><dt>{k.title}</dt><dd>{k.keys.map((x) => <kbd key={x}>{x}</kbd>)}</dd></div>)}</dl></section>
+        <Rows title="With the mouse or a finger" rows={rows.map(([a, b]) => ({ name: b, what: a }))} />
+        <Rows title="Keys" rows={KEYS.map((k) => ({ name: k.title, keys: k.keys }))} />
       </div>
       <p class="hint is-flush">The page shows the drawing the way you leave it. Everything is saved while you draw, in centimetres, in a file next to the page.</p>
     </Dialog>

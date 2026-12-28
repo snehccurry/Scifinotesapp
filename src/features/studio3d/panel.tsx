@@ -1,12 +1,13 @@
 // The column beside the drawing: the numbers, colour and look of what is selected, the light, and the list of things.
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { custom, Hues, Pick } from '../../app/Choose';
 import { Icon, type IconName } from '../../app/Icon';
 import { showMenu } from '../../app/Menu';
 import { round, sizeOf, middle, type Vec3 } from './maths';
-import { COLORS, find, isShape, LOOKS, MOODS, own, roomOf, stretches, withTurn, type Back, type Color, type Light, type Look, type Thing } from './model';
+import { find, isShape, LOOKS, MOODS, own, roomOf, stretches, withTurn, type Back, type Light, type Look, type Thing } from './model';
 import { roundsOf, softEdge, wireOf } from './numbers';
-import { custom, hueOf, selectionMenu } from './gizmo';
+import { hueOf, selectionMenu } from './gizmo';
 import type { Studio } from './state';
 
 export const LOOK_NAMES: Record<Look, string> = { matte: 'Matte', shiny: 'Shiny', metal: 'Metal', glass: 'Glass', glow: 'Glow' };
@@ -40,20 +41,6 @@ const Slide = ({ label, value, min, max, by = 0.01, say, set }: { label: string;
   <label class="slide"><span>{label}{say && <small>{say}</small>}</span><input type="range" min={min} max={max} step={by} value={value} style={lit(value, min, max)} aria-valuetext={say} onInput={(e) => set(Number(e.currentTarget.value))} /></label>
 );
 const Switch = ({ label, on, set }: { label: string; on: boolean; set(v: boolean): void }) => <label class="flip"><span>{label}</span><input type="checkbox" role="switch" checked={on} onChange={(e) => set(e.currentTarget.checked)} /></label>;
-export function Pick<T extends string>({ label, now, options, set, wide }: { label: string; now: T; options: [T, string, IconName?][]; set(v: T): void; wide?: boolean }) {
-  return <div class={`seg${wide ? ' is-wide' : ''}`} role="radiogroup" aria-label={label}>{options.map(([v, name, icon]) => <button key={v} type="button" role="radio" aria-checked={v === now} title={name} aria-label={name} onClick={() => set(v)}>{icon ? <Icon name={icon} /> : name}</button>)}</div>;
-}
-/** The nine colours, and any other one. */
-export function Hues({ now, set, label = 'Colour', auto }: { now: Color | undefined | null; set(c: Color, key?: string): void; label?: string; /** Lets the drawing choose the next colour. */ auto?(): void }) {
-  const own_ = !!now?.startsWith('#');
-  return (
-    <div class="hues" role="radiogroup" aria-label={label}>
-      {auto && <button type="button" class="hue is-auto" role="radio" aria-checked={!now} aria-label="A new colour each time" title="A new colour each time" onClick={auto} />}
-      {COLORS.map((c) => <button key={c} type="button" class="hue" role="radio" aria-checked={now === c} aria-label={c[0].toUpperCase() + c.slice(1)} title={c[0].toUpperCase() + c.slice(1)} data-color={c} onClick={() => set(c)} />)}
-      <label class={`hue is-own${own_ ? ' is-on' : ''}`} title="Another colour" style={custom(now ?? undefined)}><input type="color" aria-label="Another colour" value={own_ ? now! : '#ff7a3d'} onInput={(e) => set(e.currentTarget.value, 'colour')} />{!own_ && <Icon name="plus" size={11} />}</label>
-    </div>
-  );
-}
 const Part = ({ title, children, side }: { title: string; children: ComponentChildren; side?: ComponentChildren }) => <section class="part"><header><h3>{title}</h3>{side}</header>{children}</section>;
 
 function Selected({ s }: { s: Studio }) {

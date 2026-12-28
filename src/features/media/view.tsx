@@ -7,6 +7,7 @@ import type { PageContext } from '../../editor/types';
 import type { Embed } from '../../format/embed';
 import { shown, type Shown } from './block';
 import { cropOf, FIT, keepIn, zoomAt, type View } from './maths';
+import { layersOf } from './over';
 import { showing } from './picture';
 
 const looking = signal<{ page: PageContext; list: Embed[]; at: number } | null>(null);
@@ -67,7 +68,12 @@ export function Viewer({ app }: { app: App }) {
         onPointerUp={() => { from.current = null; }}
         onDblClick={(p) => { const b = room(); if (v.zoom > 1) setV(FIT); else zoom(2.5, p.clientX - b.w / 2, p.clientY - b.h / 2); }}>
         {bad ? <p class="viewer-bad">“{e.src}” can’t be shown.</p>
-          : <img key={`${w.at}-${whole}`} ref={img} src={w.page.fileUrl(e.src)} alt={e.alt || 'Picture without a caption'} draggable={false} onError={() => setBad(true)} style={{ objectViewBox: whole ? '' : showing(crop), transform: `translate(${v.x}px, ${v.y}px) scale(${v.zoom})` } as never} />}
+          : (
+            <div key={`${w.at}-${whole}`} class="viewer-sheet" style={{ transform: `translate(${v.x}px, ${v.y}px) scale(${v.zoom})` }}>
+              <img ref={img} src={w.page.fileUrl(e.src)} alt={e.alt || 'Picture without a caption'} draggable={false} onError={() => setBad(true)} style={{ objectViewBox: whole ? '' : showing(crop) } as never} />
+              {layersOf(e).map((n) => <img key={n} class="ink-over" src={w.page.fileUrl(n)} alt="" draggable={false} style={{ objectViewBox: whole ? '' : showing(crop) } as never} onError={(x) => { x.currentTarget.hidden = true; }} />)}
+            </div>
+          )}
       </div>
       <div class="viewer-top float bar" role="toolbar" aria-label="View">
         <Do icon="minus" label="Smaller  (-)" off={v.zoom <= 1} run={() => zoom(1 / 1.4)} /><output>{Math.round(v.zoom * 100)}%</output><Do icon="plus" label="Bigger  (+)" run={() => zoom(1.4)} />

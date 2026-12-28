@@ -6,10 +6,6 @@
 .is-whole { position: relative; }
 .studio { position: absolute; inset: 44px 0 0; z-index: 10; display: flex; flex-direction: column; min-width: 0; color: var(--text); }
 .studio-body { flex: 1; min-height: 0; display: flex; }
-.studio-sorry { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: var(--s3); padding: var(--s5); text-align: center; background: rgb(var(--bg) / var(--a)); }
-.studio-sorry > .icon { color: var(--warm); }
-.studio-sorry h2 { font: 400 22px/1.3 var(--font-title); color: var(--strong); }
-.studio-sorry p { max-width: 44ch; line-height: 1.5; }
 
 .studio-top { flex: none; display: flex; align-items: center; gap: 2px; height: 42px; padding: 0 var(--s2); background: rgb(var(--panel) / var(--a)); border-bottom: 1px solid var(--line); }
 .studio-done { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--s3) 0 var(--s2); margin-right: var(--s2); border-radius: var(--r2); background: var(--accent); color: rgb(var(--bg)); font-weight: 600; text-shadow: none; transition: background var(--fast); }
@@ -214,6 +210,38 @@ circle.g-hit { fill: transparent; stroke: none; }
   .studio-stage:has(.start3d) .studio-ball { display: none; }
 }
 @media (max-width: 420px), (max-height: 400px) { .studio-ball .view-ball { width: 56px; height: 56px; } }
+
+/* --------------------------------------------------------------------- ink */
+/* What the tool can be told lies above the sheet: people write at its top. */
+.options.is-docked { position: static; flex: none; max-width: none; min-height: 40px; padding: 5px var(--s3); gap: var(--s1) var(--s4); background: rgb(var(--panel) / var(--a)); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; animation: none; text-shadow: var(--halo); }
+.options-word { color: var(--muted); }
+.studio-title { padding: 0 var(--s2); color: var(--strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.is-ink .studio-stage { background: rgb(var(--bg) / calc(var(--a) * 0.8)); }
+.ink-canvas { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; touch-action: none; pointer-events: none; }
+.ink-sheet { position: absolute; z-index: 0; background: rgb(var(--bg) / calc(var(--a) * 0.75)); outline: 1px solid var(--line-strong); --rule: rgb(127 178 196 / 0.24); background-size: var(--cell) var(--cell); pointer-events: none; }
+.ink-sheet[data-paper="dark"] { background-color: #0e1a24; }
+.ink-sheet[data-paper="white"] { background-color: #fff; --rule: rgb(95 142 160 / 0.4); }
+.ink-sheet[data-paper="none"] { background: none; }
+.ink-sheet[data-lines="lines"] { background-image: linear-gradient(to top, var(--rule) 1px, transparent 1px); }
+.ink-sheet[data-lines="squares"] { background-image: linear-gradient(to top, var(--rule) 1px, transparent 1px), linear-gradient(to left, var(--rule) 1px, transparent 1px); }
+.ink-sheet[data-lines="dots"] { background-image: radial-gradient(circle at center, var(--rule) 0 1.6px, transparent 2px); }
+.ink-sheet[data-paper="white"][data-lines="dots"], .ink-sheet[data-lines="dots"] { --rule: rgb(127 178 196 / 0.55); }
+.ink-sheet img { display: block; width: 100%; height: 100%; }
+.is-ink .studio-stage > :is(.studio-hint, .studio-note, .ink-zoom) { z-index: 4; }
+.is-ink .mini { z-index: 3; }
+.ink-marks { position: absolute; z-index: 2; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ink-loop { fill: var(--hover); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.ink-ring { fill: rgb(255 255 255 / 0.08); stroke: #fff; stroke-width: 1.25; filter: drop-shadow(0 0 1px #000); }
+.ink-picked { position: absolute; z-index: 2; border: 1px dashed var(--accent); pointer-events: none; }
+[data-paper="white"] ~ .ink-picked { border-color: #08778a; }
+.ink-corner { position: absolute; z-index: 3; width: 22px; height: 22px; margin: -11px; display: grid; place-items: center; touch-action: none; cursor: nwse-resize; }
+.ink-corner:is(.is-ne, .is-sw) { cursor: nesw-resize; }
+.ink-corner::before { content: ""; width: 9px; height: 9px; background: var(--accent); box-shadow: 0 0 0 1.5px rgb(var(--bg) / 0.85); }
+.ink-zoom { position: absolute; right: var(--s2); bottom: var(--s2); display: flex; background: rgb(var(--raise) / 0.92); border: 1px solid var(--line); border-radius: var(--r2); text-shadow: none; cursor: default; }
+.ink-zoom .tool { height: 26px; min-width: 26px; padding: 0 4px; }
+.ink-zoom .tool:nth-child(2) { min-width: 44px; font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.is-busy .ink-zoom { opacity: 0.3; }
+.is-ink.is-narrow .studio-hint { bottom: 46px; }
 
 /* ----------------------------------------------------------- in a page */
 .media.is-scene { scroll-margin: 28px; }

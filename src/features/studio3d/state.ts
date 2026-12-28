@@ -2,6 +2,7 @@
 // handles and the keyboard all go through here.
 import { batch, computed, signal } from '@preact/signals';
 import type { App } from '../../core/app';
+import { Steps } from '../../core/undo';
 import { HOME, SIDES, axes, facing, fit, onScreen, perPixel, sameView, type Side, type View } from './camera';
 import { add, around, dot, lineUp, middle, quatOf, round, sheetTurn, sizeOf, snap, spin, times, unit, type Box, type Vec2, type Vec3 } from './maths';
 import {
@@ -10,7 +11,6 @@ import {
 } from './model';
 import type { Hands } from './hands';
 import type { Stage } from './stage';
-import { Steps } from './undo';
 
 export type ToolId = 'select' | 'shape' | 'draw' | 'pull' | 'spin' | 'label' | 'erase';
 export interface Tool { id: ToolId; shape?: ShapeKind }
@@ -34,7 +34,7 @@ let held: { things: Thing[]; from: string } | null = null;
 
 export class Studio {
   stage: Stage | null = null;
-  readonly steps: Steps;
+  readonly steps: Steps<Scene>;
   private readonly base;
   /** The drawing while something is being dragged; it becomes a step when the hand lets go. */
   readonly live = signal<Scene | null>(null);

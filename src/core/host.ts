@@ -13,7 +13,7 @@ export interface Rescued { key: string; page: Ref; title: string; text: string; 
 
 /** One export, to a place the person picked in Windows' own dialog. */
 /** A folder to put copies in, or one file of that kind. */
-export type ExportKind = 'folder' | 'html' | 'pdf' | 'png' | 'glb' | 'stl';
+export type ExportKind = 'folder' | 'html' | 'pdf' | 'png' | 'svg' | 'glb' | 'stl';
 
 export interface Export {
   /** The place, as a person reads it. */

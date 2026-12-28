@@ -6,7 +6,7 @@ import { BadDrawing, contents, modelsNamed, readScene, renameModels, writeScene 
 import { alongLine, areaOf, around, closeOutline, curve, ellipse, lineUp, meant, onSheet, quatOf, selfCross, simplify, sizeOf, snap, spin, turnOf, uncross, upTo, type Vec2, type Vec3 } from '../../src/features/studio3d/maths';
 import { drop, duplicate, EMPTY, find, group, insert, move, paint, remove, resize, resizeAll, roomOf, SHAPES, setFlag, setLook, setSize, taken, turn, ungroup, walk, type NewThing, type Scene, type Shape, type Thing } from '../../src/features/studio3d/model';
 import { extrude, lathe, roundBox, solid, tube, volume, type Mesh } from '../../src/features/studio3d/solids';
-import { Steps } from '../../src/features/studio3d/undo';
+import { Steps } from '../../src/core/undo';
 
 let seed = 7;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);

@@ -43,13 +43,14 @@ impl App {
     }
 }
 
-/// `what` is `folder`, `html`, `pdf`, `png`, `glb` or `stl`. Nothing when the person closed the dialog.
+/// `what` is `folder`, `html`, `pdf`, `png`, `svg`, `glb` or `stl`. Nothing when the person closed the dialog.
 #[tauri::command(async)]
 pub fn export_pick(window: WebviewWindow, s: S, what: &str, name: &str) -> Option<Picked> {
     let kind = match what {
         "html" => Some(("Web page", "html")),
         "pdf" => Some(("PDF", "pdf")),
         "png" => Some(("Picture", "png")),
+        "svg" => Some(("Drawing", "svg")),
         "glb" => Some(("3D model", "glb")),
         "stl" => Some(("Model for 3D printing", "stl")),
         _ => None,

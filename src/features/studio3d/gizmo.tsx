@@ -1,5 +1,6 @@
 // The handles over the drawing: arrows, rings and squares to pull at, the lines that show what is in line, and the
 // little ball that turns the view. Every handle is also a control for the keyboard.
+import { custom } from '../../app/Choose';
 import { Icon } from '../../app/Icon';
 import { showMenu, type MenuItem } from '../../app/Menu';
 import { axes, onScreen, orbit, perPixel, type Side, type View } from './camera';
@@ -136,7 +137,6 @@ function Mini({ s, at, ids }: { s: Studio; at: Vec2; ids: string[] }) {
     </div>
   );
 }
-export const custom = (c: string | undefined) => (c?.startsWith('#') ? { '--tag': c } : undefined);
 /** The colour that everything here shares. */
 export function hueOf(things: Thing[]): string | undefined {
   const l = new Set<string>(), go = (t: Thing) => { if (t.kind === 'group') t.things.forEach(go); else if (t.color) l.add(t.color); };

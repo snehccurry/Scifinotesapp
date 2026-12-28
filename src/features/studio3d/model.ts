@@ -1,11 +1,10 @@
 // A 3D drawing as plain data, and everything that can be done to it. Nothing here changes a drawing in place: each
 // function gives a new one that shares what stayed the same, so undo is only a list of drawings.
+import type { Color } from '../../core/colors';
 import type { View } from './camera';
 import { add, aroundPoint, boxOf, clamp, corners, curve, HERE, inside, joinBoxes, middle, mul, put, quatOf, round, round3, sizeOf, spin, sub, times, turnOf, undoPlace, upTo, type Box, type Place, type Quat, type Vec2, type Vec3 } from './maths';
 
-/** One of the app's colours (`--c-…`), or any other as `#rrggbb`. */
-export type Color = string;
-export const COLORS = ['cyan', 'sky', 'violet', 'rose', 'amber', 'lime', 'white', 'grey', 'ink'] as const;
+export type { Color };
 export const LOOKS = ['matte', 'shiny', 'metal', 'glass', 'glow'] as const;
 export type Look = (typeof LOOKS)[number];
 /** Solid shapes. Each fills its `size`: width, height, depth. */
