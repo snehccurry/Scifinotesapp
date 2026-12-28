@@ -110,6 +110,10 @@ export const contract: ContractCase[] = [
     const was = await s.fileRestore(p, two, past[0].id);
     same((await s.files(p)).map((f) => f.size).sort(), [3, 900], 'brought back');
     same(await s.fileHistoryRead(p, two, was!), '[]', 'and what was there is a version now');
+    // The second time what is on the page is the newest version already, and it is not kept twice.
+    const first = await s.fileRestore(p, two, past[0].id), kept = (await s.fileHistory(p, two)).map((v) => v.id);
+    same([first, await s.fileRestore(p, two, past[0].id)], [kept[0], kept[0]], 'the version that is there');
+    same((await s.fileHistory(p, two)).map((v) => v.id), kept, 'no second one');
     // One small thing in a drawing, and then nothing, a moment later.
     const small = (things: string) => `{ "v": 1, "light": ${'x'.repeat(300)}, "things": [${things}] }`, name = (await s.writeFile(p, 'Box.scene.json', small('1, 2, 3'), false)).name;
     for (const things of ['1, 2, 3, 4', '1, 2, 3', '1, 2', '']) await s.writeFile(p, name, small(things), true);
@@ -160,7 +164,19 @@ export const contract: ContractCase[] = [
     const now = (await s.rename(nb, 'Sea')).to;
     same(await s.trashRestore(file.id), `${now}/Waves/Better name`, 'the same page, not the one with its old name');
     same(await s.trashRestore(page.id), `${now}/Waves/Cliffs`, 'the same notebook');
+    same((await s.readPage(`${now}/Waves/Cliffs`)).title, 'Cliffs', 'and it can be opened there');
     same((await s.tree()).filter((n) => n.ref === nb || n.ref === now).length, 1, 'no second notebook');
+    // The trash says where a file goes: to the page under its present name, also when that comes back under another one.
+    const better = `${now}/Waves/Better name`, from = async (id: string) => (await s.trashList()).find((i) => i.id === id)!.from;
+    const mine = await s.trashFile(better, 'sea.png');
+    await s.createPage(`${now}/Waves`, 'Lighthouse', 'rich');
+    const other = await s.trash((await s.rename(better, 'Beach')).to);
+    same(await from(mine.id), `${now}/Waves/Beach/files/sea.png`, 'after a rename');
+    await s.rename(`${now}/Waves/Lighthouse`, 'Beach');
+    const back = await s.trashRestore(other.id);
+    same([back, await from(mine.id)], [`${now}/Waves/Beach (2)`, `${now}/Waves/Beach (2)/files/sea.png`], 'after a free name');
+    same(await s.trashRestore(mine.id), back, 'its page');
+    await s.rename(back, 'Better name');
     const again = await s.trashFile(`${now}/Waves/Better name`, 'sea.png');
     await s.trash(`${now}/Waves/Better name`);
     const e = await fails(s.trashRestore(again.id), 'notFound', 'its page is in the trash');
@@ -196,7 +212,14 @@ export const contract: ContractCase[] = [
     same([r.kind, r.id, r.title], ['rich', p.id, 'P'], 'page');
     const h = await s.history(r.ref);
     same(await s.historyRead(r.ref, h[0].id), { text: 'a\nb', format: 'txt' }, 'first version');
-    same((await s.trashList()).some((i) => i.from === p.ref), true, '.txt is in the trash');
+    const txt = (await s.trashList()).find((i) => i.from === p.ref)!;
+    same(!!txt, true, '.txt is in the trash');
+    // Put back it is a page of its own, and has nothing to do with the drawings of the other one.
+    await s.writeFile(r.ref, 'A.ink.json', '[1]', false);
+    const old = await s.trashRestore(txt.id), ink = await s.trashFile(r.ref, 'A.ink.json');
+    same((await s.ensureId(old)) === r.id, false, 'its own id');
+    same((await s.goneDrawings((await s.makeRich(old, 'a')).ref)).length, 0, 'no drawings of the other page');
+    same(await s.trashRestore(ink.id), r.ref, 'the drawing goes to its page');
   } },
   { name: 'order and colours', async run(s) {
     const { nb, waves } = await place(s);

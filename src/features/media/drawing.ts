@@ -6,6 +6,7 @@ import { closeHistory } from '@tiptap/pm/history';
 import { editorOf } from '../../app/PageView';
 import type { App, Tab } from '../../core/app';
 import { cleanName, follow, MOST_NAME } from '../../core/names';
+import { saveBy } from '../../core/session';
 import { isRich } from '../../editor/rich/rich';
 import type { Embed } from '../../format/embed';
 import { StoreError, type Ref, type Storage } from '../../storage/types';
@@ -15,19 +16,28 @@ import { kindFor } from './files';
 
 /** More letters than this is not a drawing somebody made. */
 export const MOST_LETTERS = 60_000_000;
-/** The words of one of a page's files. Never from a store of old answers. */
+/** A drawing is saved so long after its last change. */
+const SAVE_AFTER = 900;
+/** A virus scanner or a sync program can hold a file for a moment, and then it can't be read. So long it is tried again. */
+const PATIENCE = 2000;
+/** One of a page's files. Never from a store of old answers. A file that is there and can't be read is never taken for a missing one. */
+async function fetched(storage: Storage, page: Ref, name: string): Promise<Response> {
+  for (const until = performance.now() + PATIENCE; ; ) {
+    if (!(await storage.files(page)).some((f) => f.name === name)) throw new StoreError('notFound', `“${name}” is missing.`);
+    const url = storage.fileUrl(page, name), r = await fetch(url.startsWith('blob:') ? url : `${url}?v=${Date.now()}`, { cache: 'no-store' }).catch(() => null);
+    if (r?.ok) return r;
+    if (performance.now() >= until) throw new StoreError('io', `“${name}” can’t be read right now. Another program may be using it. Try again in a moment.`);
+    await new Promise((go) => setTimeout(go, 150));
+  }
+}
 export async function readText(storage: Storage, page: Ref, name: string): Promise<string> {
-  if (!(await storage.files(page)).some((f) => f.name === name)) throw new StoreError('notFound', `“${name}” is missing.`);
-  const url = storage.fileUrl(page, name), r = await fetch(url.startsWith('blob:') ? url : `${url}?v=${Date.now()}`, { cache: 'no-store' });
-  if (!r.ok) throw new StoreError(r.status === 404 ? 'notFound' : 'io', `“${name}” could not be read.`);
+  const r = await fetched(storage, page, name);
   if (Number(r.headers.get('content-length') ?? 0) > MOST_LETTERS) throw new Error('This drawing is too big to open.');
   return r.text();
 }
-export async function readBytes(storage: Storage, page: Ref, name: string): Promise<Uint8Array> {
-  const url = storage.fileUrl(page, name), r = await fetch(url);
-  if (!r.ok) throw new StoreError('notFound', `“${name}” is missing.`);
-  return new Uint8Array(await r.arrayBuffer());
-}
+export const readBytes = async (storage: Storage, page: Ref, name: string) => new Uint8Array(await (await fetched(storage, page, name)).arrayBuffer());
+/** Why a drawing did not open, in whole sentences. */
+export const whyShut = (app: App, e: unknown) => `${app.words(e)} ${e instanceof StoreError && e.code === 'notFound' ? 'Nothing was changed.' : 'Its file is still with the page, and nothing was changed.'}`;
 
 /** Told about every page that gets another name or place. */
 export const movers: ((from: Ref, to: Ref) => void)[] = [];
@@ -82,6 +92,8 @@ export abstract class PageDrawing<T> {
   protected file: string | null;
   /** Its picture on the page. */
   src: string | null;
+  /** What is in its file is known here. Until then nothing may be done with it, whatever the reason. */
+  private opened: boolean;
   /** The words as they are on the disk. */
   private disk = '';
   private now: T;
@@ -90,6 +102,9 @@ export abstract class PageDrawing<T> {
   private pictured: T | null = null;
   private soon: ReturnType<typeof setTimeout> | undefined;
   private later: ReturnType<typeof setTimeout> | undefined;
+  /** When the first change was made that is not saved yet, and how long it took the last time to put the drawing into words. */
+  private since: number | null = null;
+  private cost = 0;
   private work: Promise<boolean> = Promise.resolve(true);
   private shut = false;
   /** Gives the picture of the drawing as it is now. */
@@ -101,7 +116,7 @@ export abstract class PageDrawing<T> {
     this.page = from.page;
     this.file = from.file ?? null;
     this.src = from.src ?? null;
-    this.fresh = !this.file;
+    this.fresh = this.opened = !this.file;
     this.name = signal(from.name || kind.called);
     this.readOnly = !!from.readOnly;
     this.scene = this.now = kind.empty;
@@ -148,6 +163,7 @@ export abstract class PageDrawing<T> {
     // When its picture is missing or could not be made, closing makes a new one, also without a change.
     const seen = this.src && (await this.app.storage.files(this.page)).find((f) => f.name === this.src);
     this.pictured = seen && seen.size > this.blank(false).length ? r.drawing : null;
+    this.opened = true;
     return this.saw(this.scene = this.now = r.drawing);
   }
   /** Remember what comes back when nothing is left: not one rubbed out line after another, but the drawing before that. */
@@ -160,18 +176,19 @@ export abstract class PageDrawing<T> {
   /** As it is on the screen, saved or not. */
   get latest(): T { return this.now; }
   /** Is there anything that is not on the disk? */
-  get dirty() { return !this.readOnly && this.now !== this.scene; }
+  get dirty() { return this.opened && !this.readOnly && this.now !== this.scene; }
 
-  /** The drawing changed: save it in a moment. */
+  /** The drawing changed: save it in a moment, also when somebody draws one line after the other without a pause. */
   change(s: T) {
-    if (this.readOnly) return;
+    if (this.readOnly || !this.opened) return;
     this.now = this.saw(s);
+    const now = performance.now(), left = (this.since ??= now) + saveBy(this.cost) - now;
     clearTimeout(this.soon);
-    this.soon = setTimeout(() => void this.save(), 900);
+    this.soon = setTimeout(() => void this.save(), this.state.value === 'saving' ? SAVE_AFTER : Math.max(0, Math.min(SAVE_AFTER, left)));
   }
   rename(name: string) {
     const n = name.replace(/\s+/g, ' ').trim().slice(0, 120), file = this.file;
-    if (!n || n === this.name.value) return;
+    if (!n || n === this.name.value || !this.opened) return;
     this.name.value = n;
     if (file) void this.blocks((e) => this.shows(e, file), () => ({ alt: n }));
   }
@@ -182,8 +199,9 @@ export abstract class PageDrawing<T> {
     return (this.work = this.work.catch(() => false).then(() => this.write(picture || !!this.kind.eager)));
   }
   private async write(picture: boolean): Promise<boolean> {
-    if (this.readOnly) return true;
+    if (this.readOnly || !this.opened) return true;
     const s = this.now, first = !this.file;
+    this.since = null;
     if (first && this.kind.isEmpty(s)) return true;
     if (s !== this.scene || first) {
       this.state.value = 'saving';
@@ -206,7 +224,8 @@ export abstract class PageDrawing<T> {
     return true;
   }
   private async words(s: T) {
-    const text = this.kind.write(s), store = this.app.storage;
+    const start = performance.now(), text = this.kind.write(s), store = this.app.storage;
+    this.cost = performance.now() - start;
     if (!this.file) {
       const base = await this.freeName(this.name.value);
       this.file = (await store.writeFile(this.page, base + this.kind.file, text, false)).name;
@@ -275,6 +294,7 @@ export abstract class PageDrawing<T> {
   /** Save the last changes and let go. False when they could not be saved: then nothing is closed. */
   async close(last: T): Promise<boolean> {
     clearTimeout(this.later);
+    if (!this.opened) { this.end(); return true; } // what is here is an empty sheet, not the drawing
     if (!this.readOnly) this.now = this.saw(last);
     if (this.takesBack(last) && this.file) { this.end(); await this.takeBack(); return true; }
     const ok = await this.save(true);

@@ -86,7 +86,8 @@ export function readWords(text: string, md: boolean): Words {
       } else if (c === '`') {
         const n = /^`+/.exec(s.slice(i))![0].length;
         const end = [...s.slice(i + n).matchAll(/`+/g)].find((m) => m[0].length === n);
-        t += end ? s.slice(i + n, i + n + end.index) : s.slice(i, i + n);
+        const code = end ? s.slice(i + n, i + n + end.index) : s.slice(i, i + n);
+        t += row ? code.replaceAll('\\|', '|') : code; // in a table a bar has a backslash, in code as well
         i += end ? n * 2 + end.index : n;
       } else if (c === '&' && /^&#\d{1,7};/.test(s.slice(i, i + 11))) {
         const n = /^&#(\d+);/.exec(s.slice(i, i + 11))!; // a letter written as its number
@@ -113,7 +114,7 @@ export function readWords(text: string, md: boolean): Words {
       } else if (c === '[') {
         const to = target(s, i);
         if (to) {
-          t += inline(s.slice(i + 1, to.close), false);
+          t += inline(s.slice(i + 1, to.close), row);
           if (s[i - 1] !== '!') link(to.href);
           i = to.end;
         } else { t += '['; i++; }

@@ -14,7 +14,7 @@ import { clock, dayOf } from '../../core/say';
 import { plainToMarkdown } from '../../format/markdown';
 import type { Ref, Version, VersionText } from '../../storage/types';
 import { kindFor } from '../media/files';
-import { bringBack, drawingsOf, fetchBack, lookAt, type PastDrawing } from '../media/versions';
+import { bringBack, drawingsOf, fetchBack, lookAt, seenInTrash, type PastDrawing } from '../media/versions';
 
 const of = signal<{ page: Ref; file: string | null } | null>(null);
 /** `file`: one of the page's drawings instead of its words. */
@@ -42,7 +42,7 @@ interface Shown { file: string | null; list: Version[]; present: VersionText | n
 function HistoryPanel({ app }: { app: App }) {
   const { page, file: first } = of.value!, close = () => { app.panel.value = null; };
   const [file, setFile] = useState(first), [at, setAt] = useState<Shown | null>(null), [now, setNow] = useState<string | null>(null), [bad, setBad] = useState(''), [drawings, setDrawings] = useState<PastDrawing[]>([]);
-  const [text, setText] = useState<VersionText | null>(null), [view, setView] = useState<'page' | 'changes'>('page'), [look, setLook] = useState<{ key: string; url: string; empty: boolean } | null>(null);
+  const [text, setText] = useState<(VersionText & { thrown?: Map<string, string> }) | null>(null), [view, setView] = useState<'page' | 'changes'>('page'), [look, setLook] = useState<{ key: string; url: string; empty: boolean } | null>(null);
   const tab = app.tabs.value.find((t) => t.session.ref === page);
   const picked = useRef(false); // somebody chose the version that is shown
   const fail = (e: unknown) => setBad(app.words(e));
@@ -69,7 +69,8 @@ function HistoryPanel({ app }: { app: App }) {
   useEffect(() => {
     if (!shown) return;
     let on = true, url = '';
-    if (!file) app.storage.historyRead(page, shown).then((v) => { if (on) { setText(v); setBad(''); } }, (e) => { if (on) fail(e); });
+    // Drawings that come back with this version are shown, also while they are still in the trash.
+    if (!file) app.storage.historyRead(page, shown).then(async (v) => ({ ...v, thrown: v.format === 'md' ? await seenInTrash(app, page, v.text).catch(() => undefined) : undefined })).then((v) => { if (on) { setText(v); setBad(''); } }, (e) => { if (on) fail(e); });
     // Going through the list with the arrow keys must not draw every one of them.
     const t = file ? setTimeout(() => void app.storage.fileHistoryRead(page, file, shown).then((x) => (on ? lookAt(app, page, file, x) : null)).then((l) => {
       if (!l || !on) return;
@@ -98,7 +99,7 @@ function HistoryPanel({ app }: { app: App }) {
   return (
     <SplitDialog title={`History of “${app.titleOf(page)}”`} onClose={close} now={now} onPick={(id) => { picked.current = true; setNow(id); }} onEnter={() => void back()}
       top={(drawings.length > 0 || file) && (
-        <div class="split-top" role="group" aria-label="History of">
+        <div class="split-top" role="group" aria-label="History of" onWheel={(e) => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY; }}>
           {[{ file: null, title: 'Words of the page', what: '' }, ...drawings].map((d) => <button key={d.file ?? ''} type="button" class={`chip${d.file === file ? ' is-on' : ''}`} aria-pressed={d.file === file} title={d.what || undefined} onClick={() => setFile(d.file)}>{d.file && <Icon name={kindFor(d.file)?.icon ?? 'cube'} size={12} />}<span>{d.title}</span></button>)}
         </div>
       )}
@@ -113,7 +114,7 @@ function HistoryPanel({ app }: { app: App }) {
         <button type="button" class="solid" disabled={!shown || (!file && !text)} onClick={() => void back()}>Bring this back</button>
       </>}>
       {file ? look?.key === shown && (look?.empty ? <p class="hint">There is nothing in this version.</p> : <img class="past-drawing" src={look?.url} alt={`${drawing?.title ?? 'The drawing'} as it was`} draggable={false} />) : <>
-        {text && view === 'page' && <Preview app={app} text={text.text} format={text.format} from={page} label="Earlier version" />}
+        {text && view === 'page' && <Preview app={app} text={text.text} format={text.format} from={page} label="Earlier version" thrown={text.thrown} />}
         {text && view === 'changes' && (lines.length ? (
           <div class="changes" tabIndex={0} role="region" aria-label="What changed since">
             {lines.map((l, i) => (l ? <div key={i} data-kind={l.kind}><span class="for-readers">{l.kind === 'gone' ? 'Taken out: ' : l.kind === 'new' ? 'Added: ' : ''}</span>{l.text || ' '}</div> : <hr key={i} />))}

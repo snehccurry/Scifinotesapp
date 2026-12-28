@@ -48,18 +48,26 @@ pub fn dir_for(page: &Path, plain: bool) -> PathBuf {
 }
 
 pub fn list(dir: &Path) -> Vec<Version> {
-    let mut v: Vec<Version> = fs::read_dir(dir)
+    list_at(dir, files::now_ms())
+}
+
+/// The names give the order. When the PC's clock was ahead for a while, a name can say a day that has not come yet:
+/// then `at` is when the file itself was written.
+fn list_at(dir: &Path, now: u64) -> Vec<Version> {
+    let mut v: Vec<(u64, Version)> = fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.path().is_file())
         .filter_map(|e| {
             let id = e.file_name().to_string_lossy().to_string();
-            Some(Version { at: time::parse(&id)?, size: e.metadata().ok()?.len(), id })
+            let (name, m) = (time::parse(&id)?, e.metadata().ok()?);
+            let at = if name <= now { name } else { m.modified().map_or(name, files::ms) };
+            Some((name, Version { at, size: m.len(), id }))
         })
         .collect();
-    v.sort_by(|a, b| b.at.cmp(&a.at).then(b.id.cmp(&a.id)));
-    v
+    v.sort_by(|(a, x), (b, y)| b.cmp(a).then(y.id.cmp(&x.id)));
+    v.into_iter().map(|x| x.1).collect()
 }
 
 /// Nothing is in it: a page without a word, or a drawing without a line or a thing. Small drawings are mostly made of
@@ -80,11 +88,16 @@ fn blank_file(p: &Path, size: u64) -> Option<bool> {
     Some(blank(&end))
 }
 
-/// There was something in a version, and what came after it is nothing or less than half of it. In doubt it is so.
+/// More than a third of it went. Saving a page (`much_less` in store.rs) and thinning ask the same.
+pub(crate) fn a_third_less(was: usize, is: usize) -> bool {
+    is * 3 < was * 2
+}
+
+/// There was something in a version, and what came after it is nothing, or a third of it went. In doubt it is so.
 fn lost(before: &Path, was: u64, after: &Path, is: u64) -> bool {
     // A long drawing that grew is not empty, so most need no look inside.
     let nothing = || is < was.max(END as u64) && blank_file(after, is) != Some(false);
-    (is * 2 < was || nothing()) && blank_file(before, was) != Some(true)
+    (a_third_less(was as usize, is as usize) || nothing()) && blank_file(before, was) != Some(true)
 }
 
 /// Copy the version now on disk into history if enough time has passed, or always with `force`.
@@ -94,9 +107,10 @@ pub fn keep(file: &Path, dir: &Path, force: bool) -> Result<()> {
 
 fn keep_at(file: &Path, dir: &Path, force: bool, now: u64) -> Result<()> {
     let at = files::modified(file);
-    let all = list(dir);
+    let all = list_at(dir, now);
     let newest = all.first();
-    let due = newest.is_none_or(|n| at.saturating_sub(n.at) >= GAP) || now.saturating_sub(at) >= GAP;
+    // One that says it was written later than now is from a clock that was ahead: nobody knows how old it is.
+    let due = newest.is_none_or(|n| n.at > now || at.saturating_sub(n.at) >= GAP) || now.saturating_sub(at) >= GAP;
     // What is left after a wipe is kept as well, before something else takes its place: only so can `thin` still tell
     // later that the version before it was the last full one.
     let wiped = || {
@@ -115,7 +129,8 @@ fn keep_at(file: &Path, dir: &Path, force: bool, now: u64) -> Result<()> {
     fs::create_dir_all(dir)?;
     let ext = file.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
     // A file that another program brought can be older than the last version, and still it came after that one.
-    let mut t = newest.filter(|n| at <= n.at).map_or(at, |n| now.max(n.at + 1));
+    let last = newest.and_then(|n| time::parse(&n.id)).unwrap_or(0);
+    let mut t = if at > last { at } else { now.max(last + 1) };
     while dir.join(format!("{}{ext}", time::stamp(t))).exists() {
         t += 1;
     }
@@ -125,25 +140,46 @@ fn keep_at(file: &Path, dir: &Path, force: bool, now: u64) -> Result<()> {
 }
 
 /// Everything from the last day stays. After that one hour keeps only a few for a week, and then one day does: the
-/// newest, the largest, and every one that was wiped or lost more than half right after it. The emptied one that
-/// followed stays with it, as the sign of that, or the next round would not know any more. Of a great many losses in
-/// one hour or day the largest `LOSSES` stay, and the same words only once. The very first version always stays.
+/// newest, the largest, and every one that was wiped or lost more than a third after it, at once or little by little.
+/// What was left then stays with it, as the sign of that, or the next round would not know any more. Of a great many
+/// losses in one hour or day the largest `LOSSES` stay, and the same words only once. The very first version always
+/// stays.
 fn thin(dir: &Path, now: u64) {
-    let all = list(dir); // the newest first
+    let all = list_at(dir, now); // the newest first
     let age = |v: &Version| now.saturating_sub(v.at);
     let slot = |v: &Version| if age(v) <= 7 * DAY { (0, v.at / 3_600_000) } else { (1, v.at / DAY) };
     let path = |i: usize| dir.join(&all[i].id);
     let old = all.iter().position(|v| age(v) > DAY).unwrap_or(all.len());
-    let mut stay = HashSet::from([all.len().saturating_sub(1)]);
+    let mut top = all.len().saturating_sub(1);
+    let mut stay = HashSet::from([top]);
+    // What was lost, and what was left of it. From the oldest to the newest `top` is the fullest one so far, until too
+    // much of it is gone; then it starts again from what was left. The one right before can be other words of nearly
+    // the same length, so it counts too.
+    let mut losses = vec![];
+    let gone = |a: usize, b: usize| lost(&path(a), all[a].size, &path(b), all[b].size);
+    for i in (0..top).rev() {
+        if top < old {
+            break; // the last day stays anyway
+        }
+        if gone(top, i) {
+            losses.push((top, i));
+            if i + 1 != top && gone(i + 1, i) {
+                losses.push((i + 1, i));
+            }
+            top = i;
+        } else if all[i].size >= all[top].size || blank_file(&path(top), all[top].size) == Some(true) {
+            top = i;
+        }
+    }
     let mut from = old;
     while from < all.len() {
         let to = from + all[from..].iter().take_while(|v| slot(v) == slot(&all[from])).count();
         stay.insert(from);
         stay.extend((from..to).max_by_key(|&i| (all[i].size, all[i].at)));
-        let mut full: Vec<usize> = (from.max(1)..to).filter(|&i| lost(&path(i), all[i].size, &path(i - 1), all[i - 1].size)).collect();
-        full.sort_by_key(|&i| (Reverse(all[i].size), i));
-        full.dedup_by(|b, a| all[*a].size == all[*b].size && fs::read(path(*a)).is_ok_and(|x| fs::read(path(*b)).is_ok_and(|y| x == y)));
-        stay.extend(full.into_iter().take(LOSSES).flat_map(|i| [i, i - 1]));
+        let mut full: Vec<(usize, usize)> = losses.iter().copied().filter(|l| (from..to).contains(&l.0)).collect();
+        full.sort_by_key(|&(i, _)| (Reverse(all[i].size), i));
+        full.dedup_by(|b, a| all[a.0].size == all[b.0].size && fs::read(path(a.0)).is_ok_and(|x| fs::read(path(b.0)).is_ok_and(|y| x == y)));
+        stay.extend(full.into_iter().take(LOSSES).flat_map(|(i, left)| [i, left]));
         from = to;
     }
     for i in (old..all.len()).filter(|i| !stay.contains(i)) {
@@ -220,12 +256,20 @@ mod tests {
         /// A save at this time, as the store makes one: the old words go to the history first.
         fn save(&mut self, now: u64, text: &str, force: bool) {
             self.now = now;
+            let set = |p: &Path| {
+                let when = UNIX_EPOCH + Duration::from_millis(now);
+                files::set_times(&fs::OpenOptions::new().write(true).open(p).unwrap(), when, when);
+            };
             if self.file.exists() {
+                let before = self.names();
                 keep_at(&self.file, &self.past(), force, now).unwrap();
+                self.names().difference(&before).for_each(|n| set(&self.past().join(n))); // written now, by this clock
             }
             fs::write(&self.file, text).unwrap();
-            let when = UNIX_EPOCH + Duration::from_millis(now);
-            files::set_times(&fs::OpenOptions::new().write(true).open(&self.file).unwrap(), when, when);
+            set(&self.file);
+        }
+        fn names(&self) -> HashSet<String> {
+            list(&self.past()).into_iter().map(|v| v.id).collect()
         }
         fn all(&self) -> Vec<String> {
             list(&self.past()).iter().map(|v| fs::read_to_string(self.past().join(&v.id)).unwrap()).collect()
@@ -300,9 +344,65 @@ mod tests {
         p.wait(2);
         assert_eq!(sizes(&p), [700, 800, 900, 1200, 1600, 5], "two an hour");
         p.wait(7);
-        assert_eq!(sizes(&p), [700, 1600, 5], "two a day");
+        // 900 is what was left when more than a third of the 1600 was gone, as `much_less` counts it.
+        assert_eq!(sizes(&p), [700, 900, 1600, 5], "two a day, and the sign of a loss");
         p.wait(400);
-        assert_eq!(sizes(&p), [700, 1600, 5]);
+        assert_eq!(sizes(&p), [700, 900, 1600, 5]);
+    }
+
+    #[test]
+    fn a_text_that_was_cut_down_slowly_stays_as_well() {
+        let words = |what: &str, n: usize| (0..n).map(|i| format!("{what} line {i:03} with words of its own.\n")).collect::<String>();
+        for steps in [[60, 36, 21, 12, 7, 2], [90, 80, 70, 65, 20, 10]] {
+            let mut p = Play::new("page.md");
+            p.save(START, "Title\n", false);
+            let nine = START + 2 * DAY + 9 * HOUR;
+            // A long text, then another one, and that one is taken away bit by bit in the same hour.
+            p.save(nine, &words("Morning", 160), false);
+            p.save(nine + 6 * 60_000, &words("Evening", 100), false);
+            for (i, n) in steps.into_iter().enumerate() {
+                p.save(nine + (12 + 6 * i as u64) * 60_000, &words("Evening", n), false);
+            }
+            p.save(nine + 50 * 60_000, "x", true);
+            for days in [2, 8, 60] {
+                p.wait(days);
+                assert!(p.has(&words("Morning", 160)) && p.has(&words("Evening", 100)), "{steps:?}, {days} days: {:?}", p.all().iter().map(String::len).collect::<Vec<_>>());
+            }
+        }
+        // Another text of nearly the same length, wiped: the one that was wiped is not the longest of that hour.
+        let mut p = Play::new("page.md");
+        p.save(START, "Title\n", false);
+        for (min, text) in [(0, words("Morning", 100)), (6, words("Evening", 80)), (12, "\n".into()), (18, "x".into())] {
+            p.save(START + 2 * DAY + min * 60_000, &text, false);
+        }
+        p.wait(30);
+        assert!(p.has(&words("Morning", 100)) && p.has(&words("Evening", 80)));
+    }
+
+    #[test]
+    fn a_clock_that_was_ahead_does_not_stop_the_versions() {
+        let words = |n: u64| "A line of words.\n".repeat(20 + n as usize);
+        // A year ahead for two saves and then right again; and an empty clock battery, which says it is long ago.
+        for clock in [START + 2 * HOUR, START - 4000 * DAY] {
+            let mut p = Play::new("page.md");
+            p.save(START, "Title\n", false);
+            p.save(START + HOUR, &words(0), false);
+            p.save(START + 365 * DAY, &words(1), false);
+            p.save(START + 365 * DAY + 6 * 60_000, &words(2), false);
+            let had = p.names().len();
+            for i in 0..720 {
+                p.save(clock + i * 5000, &words(3 + i / 6), false); // an hour of steady writing
+            }
+            let all = list_at(&p.past(), p.now);
+            assert!((11..=14).contains(&(all.len() - had)), "{} new ones", all.len() - had);
+            let sizes: Vec<u64> = all.iter().map(|v| v.size).collect();
+            assert!(sizes.is_sorted_by(|a, b| a >= b), "the newest first: {sizes:?}");
+            assert!(all[..11].iter().all(|v| (clock..=p.now).contains(&v.at)), "and with the time they were written");
+            // Days later they are thinned like all others, and do not stay for a year.
+            p.now += 3 * DAY;
+            p.save(p.now, "x", true);
+            assert!(p.names().len() <= 9, "{}", p.names().len());
+        }
     }
 
     #[test]

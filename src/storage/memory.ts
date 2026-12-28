@@ -10,13 +10,12 @@ interface Node { ref: Ref; title: string; color: string | null; order: number; p
 interface Page { kind: PageKind; id: string | null; text: string; created: number; modified: number; files: Map<string, Uint8Array>; past: { id: string; at: number; text: string; format: 'txt' | 'md' }[]; /** Earlier versions of its drawings. */ drawn?: Map<string, Past> }
 type Past = { id: string; at: number; text: string }[];
 interface Bin { item: TrashItem; nodes: Node[]; file?: Uint8Array; /** For a file: the id of its page. */ page?: string | null; /** For a drawing: its earlier versions. */ past?: Past }
-/** The same rules as in history.rs, transfer.rs and store.rs: nothing is in it; a fifth of a drawing went, or a third of a page, or all. */
+/** The same rules as in history.rs, transfer.rs and store.rs: nothing is in it; a fifth of a drawing went, or a third of a page, or all.
+ * What is left after `muchLess` went is kept too, before something else takes its place. */
 const blank = (t: string) => /"(things|strokes)": \[\]/.test(t.slice(-4000)) || !t.trim();
 const wiped = (old: string, now: string) => blank(now) && !blank(old);
 const lostAPart = (old: string, now: string) => (old.length > now.length + 40 && now.length * 5 < old.length * 4) || wiped(old, now);
 const muchLess = (old: string, now: string) => (old.length > now.length + 200 && now.length * 3 < old.length * 2) || wiped(old, now);
-/** What is left after a wipe is kept too, before something else takes its place. */
-const afterLoss = (last: string, now: string) => (last.length > now.length + 200 && now.length * 2 < last.length) || wiped(last, now);
 
 /** Notes that live in memory. Behaves like the real folder; used by unit tests and `npm run dev`. */
 export class MemoryStorage implements Storage {
@@ -65,8 +64,16 @@ export class MemoryStorage implements Storage {
       n.ref = follow(n.ref, from, to);
       this.nodes.set(n.ref, n);
     }
-    // What was deleted from a notebook or section finds its way back there.
-    if (depthOf(from) < 3) for (const b of this.bin.values()) if (b.item.from !== from) b.item.from = follow(b.item.from, from, to);
+    this.followInBin(from, to, depthOf(from) < 3);
+  }
+  /** What was deleted from here finds its way back: everything, or only the files of the pages that are here now. */
+  private followInBin(from: Ref, to: Ref, all: boolean) {
+    for (const b of this.bin.values()) {
+      const old = b.item.from, now = follow(old, from, to);
+      if (old === from || !(all || (b.file && this.nodes.get(now.split('/').slice(0, 3).join('/'))?.page?.id === b.page))) continue;
+      b.item.from = now;
+      for (const n of b.nodes) n.ref = follow(n.ref, old, now);
+    }
   }
 
   async tree(): Promise<NotebookNode[]> {
@@ -105,7 +112,7 @@ export class MemoryStorage implements Storage {
     const n = this.get(page, 3), p = n.page!;
     if (p.kind === 'rich') return this.meta(n);
     const name = this.free(parentOf(page), splitExt(lastOf(page))[0], '');
-    const twin: Node = { ...n, page: { ...p, files: new Map(), past: [...p.past] } };
+    const twin: Node = { ...n, page: { ...p, id: null, files: new Map(), past: [...p.past] } };
     p.past.unshift({ id: `${this.uid()}.txt`, at: p.modified, text: p.text, format: 'txt' });
     this.relocate(page, joinRef(parentOf(page), name));
     p.kind = 'rich';
@@ -131,7 +138,7 @@ export class MemoryStorage implements Storage {
     if (text === p.text) return { rev, at: p.modified, changed: false };
     if (base !== null && base !== rev) throw new StoreError('conflict', 'This page was changed outside the app.', { text: p.text, rev });
     const last = p.past[0];
-    if ((p.text || last) && p.text !== last?.text && (keep || !last || p.modified - last.at >= 300_000 || Date.now() - p.modified >= 300_000 || muchLess(p.text, text) || afterLoss(last.text, p.text))) {
+    if ((p.text || last) && p.text !== last?.text && (keep || !last || p.modified - last.at >= 300_000 || Date.now() - p.modified >= 300_000 || muchLess(p.text, text) || muchLess(last.text, p.text))) {
       p.past.unshift({ id: `${this.uid()}.${p.kind === 'rich' ? 'md' : 'txt'}`, at: p.modified, text: p.text, format: p.kind === 'rich' ? 'md' : 'txt' });
     }
     p.text = text;
@@ -228,6 +235,7 @@ export class MemoryStorage implements Storage {
       this.nodes.set(n.ref, n);
     }
     this.bin.delete(id);
+    if (to !== from) this.followInBin(from, to, false);
     return to;
   }
   async trashDelete(id: string) {
@@ -317,9 +325,10 @@ export class MemoryStorage implements Storage {
     return v.text;
   }
   async fileRestore(page: Ref, name: string, id: string) {
-    const text = await this.fileHistoryRead(page, name, id), p = this.rich(page), old = p.files.get(name), past = this.drawnPast(page, name), was = `${this.uid()}.json`;
+    const text = await this.fileHistoryRead(page, name, id), p = this.rich(page), old = p.files.get(name), past = this.drawnPast(page, name), now = old && new TextDecoder().decode(old);
+    const was = past[0].text === now ? past[0].id : `${this.uid()}.json`; // the same drawing is one version
     for (const b of this.thrown(page)) if (b.past === past) b.past = undefined;
-    (p.drawn ??= new Map()).set(name, old ? [{ id: was, at: Math.max(Date.now(), past[0].at + 1), text: new TextDecoder().decode(old) }, ...past] : past);
+    (p.drawn ??= new Map()).set(name, now !== undefined && was !== past[0].id ? [{ id: was, at: Math.max(Date.now(), past[0].at + 1), text: now }, ...past] : past);
     p.files.set(name, new TextEncoder().encode(text));
     return old ? was : null;
   }
@@ -358,7 +367,7 @@ export class MemoryStorage implements Storage {
       const old = p.files.get(name);
       if (old && kindOf(name) === 'drawing') {
         const past = p.drawn?.get(name) ?? [], now = Date.now(), was = new TextDecoder().decode(old);
-        if (past[0]?.text !== was && (!past.length || now - past[0].at >= 300_000 || lostAPart(was, new TextDecoder().decode(bytes)) || afterLoss(past[0].text, was))) (p.drawn ??= new Map()).set(name, [{ id: `${this.uid()}.json`, at: now, text: was }, ...past]);
+        if (past[0]?.text !== was && (!past.length || now - past[0].at >= 300_000 || lostAPart(was, new TextDecoder().decode(bytes)) || muchLess(past[0].text, was))) (p.drawn ??= new Map()).set(name, [{ id: `${this.uid()}.json`, at: now, text: was }, ...past]);
       }
       p.files.set(name, bytes);
       return this.info(name, bytes.length);

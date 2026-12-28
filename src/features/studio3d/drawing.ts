@@ -5,7 +5,7 @@ import { PageDrawing, type DrawingKind, type DrawingSource } from '../media/draw
 import { readScene, writeScene } from './file';
 import { EMPTY, seenPoints, type Scene } from './model';
 
-export { readBytes, readText } from '../media/drawing';
+export { readBytes, readText, whyShut } from '../media/drawing';
 export const DRAWING = '.scene.json', PICTURE = '.scene.png';
 export interface Source extends DrawingSource<Scene> { /** Model files to begin with. */ models?: File[] }
 

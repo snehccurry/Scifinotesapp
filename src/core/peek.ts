@@ -13,7 +13,9 @@ function unmark(md: string): string {
     if (fence) return l;
     if (/^\s*(?:(?:- *){3,}|(?:\* *){3,}|(?:_ *){3,})$/.test(l)) return '';
     if (!/^\s*\|/.test(l)) return l;
-    return /^[\s|:-]+$/.test(l) ? '' : l.replace(/^\s*\||\|\s*$/g, '').split(/(?<!\\)\|/).map((c) => c.trim()).filter(Boolean).join(', ');
+    if (/^[\s|:-]+$/.test(l)) return '';
+    // A bar in a cell has a backslash, in code as well. Out of the table it needs none, but at the start it would make a table again.
+    return l.replace(/^\s*\||\|\s*$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replaceAll('\\|', '|')).filter(Boolean).join(', ').replace(/^\|/, '\\|');
   }).join('\n');
 }
 

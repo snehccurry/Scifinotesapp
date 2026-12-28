@@ -492,7 +492,7 @@ impl Store {
         }
         let to = join_ref(&parent, &name);
         self.follow(r, &to);
-        self.follow_in_trash(r, &to);
+        self.follow_in_trash(r, &to, None);
         Ok(Moved { from: r.to_string(), to })
     }
 
@@ -539,7 +539,7 @@ impl Store {
         }
         let to = join_ref(parent, &name);
         self.follow(r, &to);
-        self.follow_in_trash(r, &to);
+        self.follow_in_trash(r, &to, None);
         Ok(Moved { from: r.to_string(), to })
     }
 
@@ -670,7 +670,7 @@ impl Store {
 /// what was there, even if a version was kept a minute ago.
 fn much_less(before: &str, after: &str) -> bool {
     let (was, is) = (before.len(), after.len());
-    (was > is + 200 && is * 3 < was * 2) || (after.trim().is_empty() && !before.trim().is_empty())
+    (was > is + 200 && history::a_third_less(was, is)) || (after.trim().is_empty() && !before.trim().is_empty())
 }
 
 /// Copy a file or a folder. Hidden names (history, temporary files) stay behind unless the folder itself is one.

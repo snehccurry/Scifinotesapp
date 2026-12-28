@@ -13,7 +13,7 @@ import { pick } from '../media/block';
 import { openHistory } from '../history';
 import { Do, Rows, Steps_, StudioTop } from '../media/studio-top';
 import { sameView, type Side as SideName } from './camera';
-import { Drawing, type Source } from './drawing';
+import { Drawing, whyShut, type Source } from './drawing';
 import { EXAMPLES } from './examples';
 import { contents } from './file';
 import { Gizmo, selectionMenu, ViewBall } from './gizmo';
@@ -48,10 +48,10 @@ export function StudioView({ app, source, onClose }: { app: App; source: Source;
     d.open().then((scene) => {
       if (gone) return;
       setAt({ d, s: new Studio(app, scene, { readOnly: d.readOnly, page: d.page, onChange: (x) => d.change(x) }) });
-    }, (e) => { if (!gone) setBad(app.words(e)); });
+    }, (e) => { if (!gone) setBad(whyShut(app, e)); });
     return () => { gone = true; d.letGo(); };
   }, []);
-  if (bad) return <Sorry label="3D drawing" title="This drawing can’t be opened" onBack={() => onClose()}>{bad} Its file is still with the page, and nothing was changed.</Sorry>;
+  if (bad) return <Sorry label="3D drawing" title="This drawing can’t be opened" onBack={() => onClose()}>{bad}</Sorry>;
   return at ? <Room app={app} d={at.d} s={at.s} source={source} onClose={onClose} /> : <section class="studio" aria-busy="true" aria-label="3D drawing" />;
 }
 

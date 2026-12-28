@@ -211,7 +211,8 @@ impl Words {
                     }
                     match end {
                         Some(e) => {
-                            self.text.extend(&c[i + n..e]);
+                            let code: String = c[i + n..e].iter().collect();
+                            self.text.push_str(&if row { code.replace("\\|", "|") } else { code });
                             i = e + n;
                         }
                         None => {
@@ -262,7 +263,7 @@ impl Words {
                 }
                 '[' => match target(c, i) {
                     Some((close, href, end)) => {
-                        self.inline(&c[i + 1..close], false, comment);
+                        self.inline(&c[i + 1..close], row, comment);
                         if !(i > 0 && c[i - 1] == '!') {
                             self.link(&href);
                         }

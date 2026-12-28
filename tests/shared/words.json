@@ -7,6 +7,7 @@
     { "md": "```python\n# not a heading, #nottag\nx = a * b\n```\nafter", "text": "# not a heading, #nottag\nx = a * b\nafter", "tags": [] },
     { "md": "![A swing](files/a.png)<!--scifi {\"width\":60,\"x\":\"#no\"}-->\n\n[Next *one*](../Next/page.md#p=abc) and [site](https://example.org \"T\")", "text": "A swing\n\nNext one and site", "tags": [] },
     { "md": "| a | b \\| c |\n| - | -: |\n| #one | 2 |", "text": "a  b | c\n#one  2", "tags": ["one"] },
+    { "md": "| `a\\|b` | p\\|q |\n| - | - |\n| [`x\\|y`](../X/page.md) | ``1 \\|\\| 2`` |\n\n`a\\|b`", "text": "a|b  p|q\nx|y  1 || 2\n\na\\|b", "tags": [] },
     { "md": "5 \\* 3 \\#no 2 * 3 snake_case \\_x and _so_\\\nnext", "text": "5 * 3 #no 2 * 3 snake_case _x and so\nnext", "tags": [] },
     { "md": "**Note:**&#116;his &#32; AT&T &#0; &#99999999; \\&amp;\n&#32;   deep", "text": "Note:this   AT&T &#0; &#99999999; &amp;\n    deep", "tags": [] },
     { "md": "for x in y:\n\n\u00a0\u00a0\u00a0\u00a0print(x) #loop\\\n\u00a0\u00a0more", "text": "for x in y:\n\nprint(x) #loop\nmore", "tags": ["loop"] },

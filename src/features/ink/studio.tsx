@@ -10,6 +10,7 @@ import { width } from '../../app/viewport';
 import type { App } from '../../core/app';
 import { COLORS, ON_WHITE } from '../../core/colors';
 import { openHistory } from '../history';
+import { whyShut } from '../media/drawing';
 import { Do, Rows, Steps_, StudioTop } from '../media/studio-top';
 import { Board } from './board';
 import { pngOf, svgOf } from './draw';
@@ -37,10 +38,10 @@ export function InkView({ app, source, onClose }: { app: App; source: Source; on
   useEffect(() => {
     let gone = false;
     const kept = (app.settings.value.more.ink ?? {}) as Partial<Habits>, o = source.over, d = new InkFile(app, { ...source, start: o ? { ...EMPTY, w: o.w, h: o.h, paper: 'none' } : sheetFor(innerWidth - (width.value < 760 ? 0 : 66), innerHeight - 170, kept.paper ?? HABITS.paper, kept.lines ?? HABITS.lines) });
-    d.open().then((ink) => { if (!gone) setAt({ d, s: new InkStudio(app, ink, { readOnly: d.readOnly, onChange: (x) => d.change(x) }) }); }, (e) => { if (!gone) setBad(app.words(e)); });
+    d.open().then((ink) => { if (!gone) setAt({ d, s: new InkStudio(app, ink, { readOnly: d.readOnly, onChange: (x) => d.change(x) }) }); }, (e) => { if (!gone) setBad(whyShut(app, e)); });
     return () => { gone = true; d.letGo(); };
   }, []);
-  if (bad) return <Sorry label="Ink drawing" title="This drawing can’t be opened" onBack={() => onClose()}>{bad} Its file is still with the page, and nothing was changed.</Sorry>;
+  if (bad) return <Sorry label="Ink drawing" title="This drawing can’t be opened" onBack={() => onClose()}>{bad}</Sorry>;
   return at ? <Room app={app} d={at.d} s={at.s} source={source} onClose={onClose} /> : <section class="studio" aria-busy="true" aria-label="Ink drawing" />;
 }
 

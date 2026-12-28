@@ -10,14 +10,16 @@ use crate::names::*;
 use crate::store::{dirs, is_page, pages_of, sections_of, Store, FILES_DIR, PAGE_FILE};
 use crate::time;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const DIR: &str = ".trash";
 const ORIGIN: &str = ".origin.json";
 const HISTORY: &str = ".history";
+const GONE: &str = "The page this file belongs to is gone. The file stays in the trash.";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Origin {
     v: u32,
@@ -29,6 +31,30 @@ struct Origin {
     /// For one file of a page: the id of that page, which stays the same when the page is renamed or moved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     page: Option<String>,
+    /// When that page was made. It keeps this age, so it is known by it when the list of ids is lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    born: Option<u64>,
+    /// Another page had the same id, or got it later: a copy from a backup. Then the id alone does not say which one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    twin: bool,
+}
+
+/// What a page is known by: its id, if the list says one, and when it was made.
+struct Mark {
+    id: Option<String>,
+    born: Option<u64>,
+}
+
+impl Origin {
+    /// Was the file deleted from the page with this mark? Only asked about the page at the place it was deleted from.
+    fn is_of(&self, m: &Mark) -> bool {
+        if self.page.is_some() && m.id.is_some() { self.page == m.id } else { self.born.is_some() && self.born == m.born }
+    }
+}
+
+/// Write down, beside something in the trash, where it came from.
+fn note(p: &Path, o: &Origin) -> Result<()> {
+    files::write_atomic(&with(p, ORIGIN), serde_json::to_string_pretty(o).unwrap_or_default().as_bytes())
 }
 
 /// What was written down when it was deleted. None when the first app deleted it. An error when the note is there
@@ -140,21 +166,25 @@ impl Store {
         }
     }
 
-    /// A notebook or section has another name or place now. What was deleted from it finds its way back there.
-    /// Files of a page find their page by its id, so a renamed page needs no look at everything in the trash.
-    pub(crate) fn follow_in_trash(&self, from: &str, to: &str) {
-        if from == to || from.split('/').count() > 2 {
+    /// A notebook, section or page has another name or place now. What was deleted from it finds its way back there.
+    /// `back` is when it was deleted itself, for something that comes out of the trash under another name.
+    pub(crate) fn follow_in_trash(&self, from: &str, to: &str, back: Option<u64>) {
+        if from == to {
             return;
         }
+        let whole = back.is_none() && from.split('/').count() < 3;
         for e in fs::read_dir(self.bin()).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             let Some(id) = name.strip_suffix(ORIGIN) else { continue };
             let p = self.bin().join(id);
             let Ok(Some(mut o)) = origin(&p, files::SHORT) else { continue };
             // What was itself deleted keeps its own name.
-            if let Some(rest) = o.from.strip_prefix(from).filter(|x| x.starts_with('/')) {
-                o.from = format!("{to}{rest}");
-                let _ = files::write_atomic(&e.path(), serde_json::to_string_pretty(&o).unwrap_or_default().as_bytes());
+            let Some(now) = o.from.strip_prefix(from).filter(|x| x.starts_with('/')).map(|rest| format!("{to}{rest}")) else { continue };
+            // Something else can have had this name before, or since, and files of that lie here too.
+            let own = || back.is_none_or(|at| o.at <= at) && file_in(&now).is_some_and(|f| self.mark(f.0).is_some_and(|m| o.is_of(&m)));
+            if whole || own() {
+                o.from = now;
+                let _ = note(&p, &o);
             }
         }
     }
@@ -198,8 +228,7 @@ impl Store {
         let mut m = meta::load_to_change(&dir)?;
         let (card, _) = m.take(&name);
         // The note of where it came from is written first: a crash in between leaves the page where it was.
-        let origin = Origin { v: 1, from: r.to_string(), at, card, page: None };
-        files::write_atomic(&with(&to, ORIGIN), serde_json::to_string_pretty(&origin).unwrap_or_default().as_bytes())?;
+        note(&to, &Origin { v: 1, from: r.to_string(), at, card, ..Default::default() })?;
         if let Err(e) = files::rename_retry(&from, &to) {
             let _ = fs::remove_file(with(&to, ORIGIN));
             return Err(e.into());
@@ -225,8 +254,9 @@ impl Store {
         let (stem, ext) = split_ext(name);
         let to = bin.join(self.free_id(at, stem, ext));
         let id = self.ensure_id(page).ok();
-        let origin = Origin { v: 1, from: format!("{page}/{FILES_DIR}/{name}"), at, card: Card::default(), page: id };
-        files::write_atomic(&with(&to, ORIGIN), serde_json::to_string_pretty(&origin).unwrap_or_default().as_bytes())?;
+        let twin = id.as_ref().is_some_and(|i| self.pages_with(i).len() > 1 || !self.in_trash(i).is_empty());
+        let born = self.mark(page).and_then(|m| m.born);
+        note(&to, &Origin { v: 1, from: format!("{page}/{FILES_DIR}/{name}"), at, page: id, born, twin, ..Default::default() })?;
         if let Err(e) = files::rename_retry(&from, &to) {
             let _ = fs::remove_file(with(&to, ORIGIN));
             return Err(e.into());
@@ -253,27 +283,56 @@ impl Store {
 
     /// The drawings of this page that are in the trash, as (name, the file there), the last deleted first.
     pub(crate) fn drawings_in_trash(&self, page: &str) -> Vec<(String, PathBuf)> {
-        let id = self.dir_of(parent_of(page)).ok().and_then(|d| meta::load(&d).ids.get(last_of(page)).cloned()).or_else(|| self.id_from_trash(page));
-        let here = |o: &Origin| if o.page.is_some() { o.page == id } else { file_in(&o.from).is_some_and(|f| f.0 == page) };
+        let Some(m) = self.mark(page) else { return vec![] };
+        let here = |o: &Origin| {
+            let there = file_in(&o.from).is_some_and(|f| f.0 == page);
+            if there && !o.twin { o.is_of(&m) } else { (there || (o.page.is_some() && o.page == m.id)) && self.own_page(o).as_deref() == Some(page) }
+        };
         self.files_in_trash(|n| kinds::of(n).is_some_and(|k| k.0 == "drawing")).into_iter().filter(|(o, ..)| here(o)).map(|(_, name, p)| (name, p)).collect()
     }
 
     /// The list that knew the id of the page at `page` is gone or damaged. What was deleted from that page knows it
-    /// still. Not when another page has that id, here or in the trash.
+    /// still. Another page that has the name now was not made in the same moment.
     pub(crate) fn id_from_trash(&self, page: &str) -> Option<String> {
-        let ids: Vec<String> = self.files_in_trash(|_| true).into_iter().filter(|(o, ..)| file_in(&o.from).is_some_and(|f| f.0 == page)).filter_map(|(o, ..)| o.page).collect();
-        ids.into_iter().find(|id| self.page_with(id, page).is_none() && !self.trash_has(id))
+        let m = Mark { id: None, ..self.mark(page)? };
+        self.files_in_trash(|_| true).into_iter().map(|x| x.0).find(|o| o.page.is_some() && file_in(&o.from).is_some_and(|f| f.0 == page) && o.is_of(&m))?.page
     }
 
-    /// Is the page with this id in the trash, by itself or in its section or notebook?
-    fn trash_has(&self, id: &str) -> bool {
-        let bin = self.bin();
-        let knows = |d: &Path| meta::load(d).ids.values().any(|i| i == id);
-        fs::read_dir(&bin).into_iter().flatten().flatten().any(|e| {
+    fn mark(&self, page: &str) -> Option<Mark> {
+        let born = Some(files::created(&self.text_file(page).ok()?)).filter(|t| *t > 0);
+        Some(Mark { id: meta::load(&self.dir_of(parent_of(page)).ok()?).ids.get(last_of(page)).cloned(), born })
+    }
+
+    /// The pages with this id that are in the trash, by themselves or in their section or notebook: where each was,
+    /// and when it was deleted.
+    fn in_trash(&self, id: &str) -> Vec<(String, u64)> {
+        let mut v = vec![];
+        for e in fs::read_dir(self.bin()).into_iter().flatten().flatten() {
             let p = e.path();
-            let own = || origin(&p, files::SHORT).ok().flatten().is_some_and(|o| o.card.id.as_deref() == Some(id));
-            own() || (p.is_dir() && !is_page(&p) && (knows(&p) || dirs(&p).iter().any(|s| knows(&p.join(s)))))
-        })
+            if p.is_file() && !is_plain(&p.to_string_lossy()) {
+                continue; // a file of a page, or a note
+            }
+            let o = origin(&p, files::SHORT).ok().flatten().unwrap_or_default();
+            if o.card.id.as_deref() == Some(id) {
+                v.push((o.from, o.at));
+            } else if p.is_dir() && !is_page(&p) {
+                let mut look = |d: &Path, r: &str| v.extend(meta::load(d).ids.into_iter().filter(|x| x.1 == id).map(|x| (join_ref(r, &x.0), o.at)));
+                look(&p, &o.from);
+                dirs(&p).iter().for_each(|s| look(&p.join(s), &join_ref(&o.from, s)));
+            }
+        }
+        v
+    }
+
+    /// A notebook came out of a backup. Its pages can have the ids of others that are here, or were.
+    pub(crate) fn twins_in_trash(&self, notebook: &Path) {
+        let ids: HashSet<String> = dirs(notebook).iter().flat_map(|s| meta::load(&notebook.join(s)).ids.into_values()).collect();
+        for (mut o, _, p) in self.files_in_trash(|_| true) {
+            if !o.twin && o.page.as_ref().is_some_and(|i| ids.contains(i)) {
+                o.twin = true;
+                let _ = note(&p, &o);
+            }
+        }
     }
 
     fn describe_trash(&self, p: &Path) -> Result<TrashItem> {
@@ -349,7 +408,7 @@ impl Store {
         let note = origin(&p, files::LONG)?;
         let item = self.describe_trash(&p)?;
         if item.kind == "file" {
-            return self.restore_file(&p, &item.from, note.and_then(|o| o.page));
+            return self.restore_file(&p, &note.ok_or_else(|| StoreError::missing(GONE))?);
         }
         let name = if item.from.is_empty() { plain_title(id) } else { last_of(&item.from).to_string() };
         let parent = match item.kind.as_str() {
@@ -368,6 +427,7 @@ impl Store {
         if let Some(h) = versions {
             history::merge(&h, &dir.join(history::DIR).join(&free));
         }
+        let at = note.as_ref().map(|o| o.at);
         if let Some(o) = note {
             m.put(&free, o.card);
             if !m.is_empty() {
@@ -375,54 +435,67 @@ impl Store {
             }
         }
         let _ = fs::remove_file(with(&p, ORIGIN));
-        Ok(join_ref(&parent, &free))
+        let to = join_ref(&parent, &free);
+        self.follow_in_trash(&item.from, &to, at);
+        Ok(to)
     }
 
-    /// The page with this id. More than one can have it, after a backup came back beside the notebook it was made
-    /// from: then the one at `at` is meant.
-    fn page_with(&self, id: &str, at: &str) -> Option<String> {
-        let has = |r: &str| self.page_path(r).is_ok() && self.dir_of(parent_of(r)).is_ok_and(|d| meta::load(&d).ids.get(last_of(r)).is_some_and(|i| i == id));
-        if has(at) {
-            return Some(at.to_string());
-        }
+    /// The pages with this id. More than one can have it, after a backup came back beside the notebook it was made from.
+    fn pages_with(&self, id: &str) -> Vec<String> {
+        let mut v = vec![];
         for (_, nb, _, sections) in sections_of(self.root()) {
             for s in sections {
                 let section = join_ref(&nb, &s.name);
-                let there = meta::load(&self.root().join(&nb).join(&s.name)).ids.into_iter().filter(|(_, i)| i == id).map(|(n, _)| join_ref(&section, &n)).find(|r| self.page_path(r).is_ok());
-                if there.is_some() {
-                    return there;
-                }
+                let there = meta::load(&self.root().join(&nb).join(&s.name)).ids.into_iter().filter(|(_, i)| i == id).map(|(n, _)| join_ref(&section, &n));
+                v.extend(there.filter(|r| self.page_path(r).is_ok()));
             }
         }
-        None
+        v
+    }
+
+    /// The page a file was deleted from, wherever that is now. None when that is not certain.
+    fn own_page(&self, o: &Origin) -> Option<String> {
+        let (old, _) = file_in(&o.from)?;
+        if self.mark(old).is_some_and(|m| o.is_of(&m)) {
+            // After a backup came back in its place, its own page can still be in the trash.
+            let own = !o.twin || !self.in_trash(o.page.as_deref().unwrap_or_default()).iter().any(|(r, at)| r == old && *at >= o.at);
+            return own.then(|| old.to_string());
+        }
+        // Not there any more, and this app did not move it. Its id is enough when no other page ever had the same one.
+        let id = o.page.as_deref().filter(|i| !o.twin && self.in_trash(i).is_empty())?;
+        let mut all = self.pages_with(id);
+        let one = all.pop().filter(|_| all.is_empty())?;
+        (o.born.is_none() || self.mark(&one)?.born == o.born).then_some(one)
     }
 
     /// Why a file can't go back, and what to do.
-    fn no_page(&self, id: Option<&str>, page: &str) -> StoreError {
+    fn no_page(&self, o: &Origin, page: &str) -> StoreError {
         let there = self.trash_list().into_iter().filter(|i| i.kind != "file").find(|i| {
-            let same = id.is_some() && origin(&self.bin().join(&i.id), files::SHORT).ok().flatten().is_some_and(|o| o.card.id.as_deref() == id);
-            same || page == i.from || page.starts_with(&format!("{}/", i.from))
+            let card = origin(&self.bin().join(&i.id), files::SHORT).ok().flatten().and_then(|x| x.card.id);
+            let there = page == i.from || page.starts_with(&format!("{}/", i.from));
+            if card.is_some() && o.page.is_some() { card == o.page && (there || !o.twin) } else { there }
         });
+        let unsure = || self.mark(page).is_some_and(|m| m.id.is_none()) || o.page.as_ref().is_some_and(|i| !self.pages_with(i).is_empty());
         StoreError::missing(match there {
             Some(i) => format!("The page this file belongs to is in the trash too. Put back “{}” first.", i.title),
-            None => "The page this file belongs to is gone. The file stays in the trash.".into(),
+            None if unsure() => "It is not certain which page this file belongs to, so it stays in the trash.".into(),
+            None => GONE.into(),
         })
     }
 
     /// A file goes back to its page, wherever that is now. Gives the page. When the name is taken by now it gets a
     /// number, and nothing is replaced.
-    fn restore_file(&self, p: &Path, from: &str, id: Option<String>) -> Result<String> {
-        let (old, name) = file_in(from).ok_or_else(|| self.no_page(None, from))?;
-        let page = match &id {
-            Some(id) => match self.page_with(id, old) {
-                // Never another page that has the old name now. One without an id gets it back, when nobody else has it.
-                None if self.page_path(old).is_ok() => (self.ensure_id(old)? == *id).then(|| old.to_string()),
-                found => found,
-            },
-            None => Some(old.to_string()),
+    fn restore_file(&self, p: &Path, o: &Origin) -> Result<String> {
+        let (old, name) = file_in(&o.from).ok_or_else(|| StoreError::missing(GONE))?;
+        let Some(page) = self.own_page(o) else {
+            // A list that another program has open is not a missing one: then that is said.
+            if self.page_path(old).is_ok() {
+                meta::load_to_change(&self.dir_of(parent_of(old))?)?;
+            }
+            return Err(self.no_page(o, old));
         };
-        let page = page.ok_or_else(|| self.no_page(id.as_deref(), old))?;
-        let dir = self.page_path(&page).ok().filter(|d| d.is_dir()).ok_or_else(|| self.no_page(id.as_deref(), old))?.join(FILES_DIR);
+        self.ensure_id(&page)?; // the one it had, when the list was lost
+        let dir = self.page_path(&page).ok().filter(|d| d.is_dir()).ok_or_else(|| self.no_page(o, old))?.join(FILES_DIR);
         fs::create_dir_all(&dir)?;
         let (stem, ext) = split_ext(name);
         let (free, versions) = (free_name(&dir, stem, ext, None), past(p));

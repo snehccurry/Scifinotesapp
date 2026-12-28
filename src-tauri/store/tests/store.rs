@@ -631,6 +631,125 @@ fn a_file_goes_back_when_the_list_of_ids_is_gone_or_damaged() {
     }
 }
 
+const UNSURE: &str = "It is not certain which page this file belongs to, so it stays in the trash.";
+
+/// `N` with a page that has a drawing, and the same notebook out of a backup beside it: its pages have the same ids.
+fn twins(name: &str) -> (Tmp, Store, PathBuf) {
+    let t = Tmp::new(name);
+    let s = t.open();
+    s.create_notebook("N").unwrap();
+    s.create_section("N", "S").unwrap();
+    s.create_page("N/S", "P", Kind::Rich, "words").unwrap();
+    s.write_file("N/S/P", "A.ink.json", b"[1]", false).unwrap();
+    s.write_file("N/S/P", "sea.png", b"sea", false).unwrap();
+    let zip = t.0.with_extension("zip");
+    s.backup(&zip, "test", 0, &Default::default()).unwrap();
+    s.bring_back(&zip, &["N".into()], "copy", &Default::default()).unwrap();
+    assert_eq!(s.ensure_id("N/S/P").unwrap(), s.ensure_id("N (copy)/S/P").unwrap());
+    (t, s, zip)
+}
+
+#[test]
+fn a_page_and_its_twin_from_a_backup_keep_their_own_drawings_in_the_trash() {
+    let (t, mut s, zip) = twins("twins");
+    let (p, q, a) = ("N/S/P", "N (copy)/S/P", "A.ink.json");
+    for (page, one, two) in [(p, "1, 11", "1, 11, 111"), (q, "2, 22", "2, 22, 222")] {
+        for lines in [one, "", two] {
+            s.write_file(page, a, format!("{{ \"strokes\": [{lines}] }}").as_bytes(), true).unwrap();
+        }
+    }
+    let past = |s: &Store, page: &str| s.file_history(page, a).unwrap().iter().map(|v| s.file_history_read(page, a, &v.id).unwrap()).collect::<Vec<_>>();
+    let (own, other) = (past(&s, p), past(&s, q));
+    assert_ne!(own, other);
+    // Deleted from both, the copy's last.
+    let (one, two) = (s.trash_file(p, a).unwrap(), s.trash_file(q, a).unwrap());
+    for (page, gone, versions) in [(p, &one, &own), (q, &two, &other)] {
+        let g = s.gone_drawings(page).unwrap();
+        assert_eq!((g.len(), g[0].trash.as_deref(), &past(&s, page)), (1, Some(gone.id.as_str()), versions), "{page}");
+    }
+    let v = s.file_history(p, a).unwrap().last().unwrap().id.clone();
+    s.file_restore(p, a, &v).unwrap();
+    assert_eq!((t.read("N/S/P/files/A.ink.json").as_str(), &past(&s, q)), ("[1]", &other), "nothing was taken from the copy");
+    // The copy's page gets another name, and then another section. Its files find it there.
+    let sea = s.trash_file(q, "sea.png").unwrap();
+    let mine = s.rename(q, "Mine").unwrap().to;
+    assert_eq!(s.trash_restore(&two.id).unwrap(), mine);
+    assert_eq!(past(&s, &mine), other);
+    let away = s.create_section("N (copy)", "Away").unwrap();
+    let mine = s.move_to(&mine, &away, None).unwrap().to;
+    assert_eq!(s.trash_restore(&sea.id).unwrap(), mine);
+    // It comes out of the trash under another name.
+    let sea = s.trash_file(&mine, "sea.png").unwrap();
+    let page = s.trash(&mine).unwrap();
+    assert_eq!(s.trash_restore(&sea.id).unwrap_err().text(), "The page this file belongs to is in the trash too. Put back “Mine” first.");
+    s.create_page(&away, "Mine", Kind::Rich, "another").unwrap();
+    let back = s.trash_restore(&page.id).unwrap();
+    assert_eq!((back.as_str(), s.trash_restore(&sea.id).unwrap().as_str()), ("N (copy)/Away/Mine (2)", back.as_str()));
+    // Its page is gone for good. The other one with that id is not its page.
+    let sea = s.trash_file(&back, "sea.png").unwrap();
+    let page = s.trash(&back).unwrap();
+    s.trash_delete(&page.id).unwrap();
+    assert_eq!(s.trash_restore(&sea.id).unwrap_err().text(), UNSURE);
+    assert!(t.has("N/S/P/files/sea.png") && !t.has("N/S/P/files/sea (2).png"));
+    fs::remove_file(zip).unwrap();
+}
+
+#[test]
+fn a_backup_that_takes_the_place_of_its_notebook_gets_only_its_own_files() {
+    let (t, mut s, zip) = twins("place");
+    s.trash("N (copy)").unwrap();
+    let before = s.trash_file("N/S/P", "sea.png").unwrap();
+    let old = s.trash("N").unwrap();
+    s.bring_back(&zip, &["N".into()], "copy", &Default::default()).unwrap();
+    let after = s.trash_file("N/S/P", "sea.png").unwrap();
+    assert_eq!(s.trash_restore(&before.id).unwrap_err().text(), "The page this file belongs to is in the trash too. Put back “N” first.");
+    // The files are told apart by when they went, and that is written down to the millisecond.
+    assert_eq!(s.trash_restore(&old.id).unwrap(), "N (2)");
+    assert_eq!(s.trash_restore(&before.id).unwrap(), "N (2)/S/P");
+    s.rename("N", "New").unwrap();
+    assert_eq!(s.trash_restore(&after.id).unwrap(), "New/S/P");
+    // Without its page it stays, however many others there are, or only one.
+    let after = s.trash_file("New/S/P", "sea.png").unwrap();
+    fs::remove_dir_all(t.0.join("New")).unwrap();
+    assert_eq!(s.trash_restore(&after.id).unwrap_err().text(), UNSURE);
+    fs::remove_file(zip).unwrap();
+}
+
+#[test]
+fn a_lost_list_never_leads_a_file_to_another_page() {
+    let t = Tmp::new("lost-list");
+    let mut s = t.open();
+    s.create_notebook("N").unwrap();
+    s.create_section("N", "S").unwrap();
+    let p = s.create_page("N/S", "P", Kind::Rich, "words").unwrap();
+    for n in ["sea.png", "sand.png"] {
+        s.write_file(&p.r, n, n.as_bytes(), false).unwrap();
+    }
+    let (sea, sand) = (s.trash_file(&p.r, "sea.png").unwrap(), s.trash_file(&p.r, "sand.png").unwrap());
+    // A new page takes the name of the renamed one, and then the list of ids is lost.
+    let q = s.rename(&p.r, "Q").unwrap().to;
+    s.create_page("N/S", "P", Kind::Rich, "another").unwrap();
+    let list = t.0.join("N/S/.scifi.json");
+    fs::remove_file(&list).unwrap();
+    assert_eq!(s.trash_restore(&sea.id).unwrap(), q);
+    assert_eq!(s.ensure_id(&q).unwrap(), p.id.clone().unwrap());
+    assert_ne!(s.ensure_id("N/S/P").unwrap(), p.id.unwrap(), "links to the one do not lead to the other");
+    // The same done by another program, which tells nobody: now it can't be known, and the file waits.
+    fs::remove_file(&list).unwrap();
+    fs::rename(t.0.join(&q), t.0.join("N/S/R")).unwrap();
+    fs::rename(t.0.join("N/S/P"), t.0.join(&q)).unwrap();
+    assert_eq!(s.trash_restore(&sand.id).unwrap_err().text(), UNSURE);
+    assert_eq!(s.trash_list().len(), 1);
+    assert!(!t.has("N/S/Q/files/sand.png"));
+    // A section with another name from outside still has its list, so its pages are known.
+    fs::rename(t.0.join("N/S/R"), t.0.join("N/S/P")).unwrap();
+    fs::rename(t.0.join(&q), t.0.join("N/S/R")).unwrap();
+    fs::rename(t.0.join("N/S/P"), t.0.join(&q)).unwrap();
+    s.ensure_id(&q).unwrap();
+    fs::rename(t.0.join("N/S"), t.0.join("N/Shore")).unwrap();
+    assert_eq!(s.trash_restore(&sand.id).unwrap(), "N/Shore/Q");
+}
+
 #[cfg(windows)]
 #[test]
 fn a_list_of_ids_that_is_in_use_is_not_a_missing_one() {

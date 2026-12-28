@@ -306,6 +306,7 @@ impl Store {
                 let title = m.titles.get(name).filter(|t| name.starts_with(&clean_name(t)));
                 let title = title.map(|t| if taken { format!("{t}{}", &free[free.rfind(&format!(" ({mark}")).unwrap_or(free.len())..]) } else { t.clone() });
                 self.put_card("", &free, Card { title, id: None, color: m.colors.get(name).cloned() });
+                self.twins_in_trash(&self.root().join(&free));
                 back.notebooks.push(free);
                 Ok(())
             });
