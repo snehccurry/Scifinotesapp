@@ -7,7 +7,7 @@ use crate::history;
 use crate::kinds;
 use crate::meta::{self, Card};
 use crate::names::*;
-use crate::store::{dirs, is_page, pages_of, Store, FILES_DIR, PAGE_FILE};
+use crate::store::{dirs, is_page, pages_of, sections_of, Store, FILES_DIR, PAGE_FILE};
 use crate::time;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -21,10 +21,30 @@ const HISTORY: &str = ".history";
 #[serde(rename_all = "camelCase")]
 struct Origin {
     v: u32,
+    /// Where it was. Follows when that place gets another name.
     from: String,
     at: u64,
     #[serde(default)]
     card: Card,
+    /// For one file of a page: the id of that page, which stays the same when the page is renamed or moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    page: Option<String>,
+}
+
+/// What was written down when it was deleted. None when the first app deleted it. An error when the note is there
+/// but can't be read just now: that is not the same as none.
+fn origin(p: &Path, patience: u64) -> Result<Option<Origin>> {
+    match files::read_patient(&with(p, ORIGIN), patience) {
+        Ok(b) => Ok(serde_json::from_slice(&b).ok()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The earlier versions of a plain page lie beside it, as `<name>.history`. A page can be called that, too.
+fn past(p: &Path) -> Option<PathBuf> {
+    let h = with(p, HISTORY);
+    (!p.is_dir() && h.is_dir() && !with(&h, ORIGIN).exists() && !is_page(&h)).then_some(h)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -105,6 +125,40 @@ impl Store {
         self.root().join(DIR)
     }
 
+    /// A free name in the trash, also for what lies beside it.
+    fn free_id(&self, at: u64, stem: &str, ext: &str) -> String {
+        let bin = self.bin();
+        let mut n = 1;
+        loop {
+            let more = if n == 1 { String::new() } else { format!(" ({n})") };
+            let id = format!("{} {stem}{more}{ext}", &time::stamp(at)[..15]);
+            let p = bin.join(&id);
+            if [p.clone(), with(&p, ORIGIN), with(&p, HISTORY)].iter().all(|x| x.symlink_metadata().is_err()) {
+                return id;
+            }
+            n += 1;
+        }
+    }
+
+    /// A notebook or section has another name or place now. What was deleted from it finds its way back there.
+    /// Files of a page find their page by its id, so a renamed page needs no look at everything in the trash.
+    pub(crate) fn follow_in_trash(&self, from: &str, to: &str) {
+        if from == to || from.split('/').count() > 2 {
+            return;
+        }
+        for e in fs::read_dir(self.bin()).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let Some(id) = name.strip_suffix(ORIGIN) else { continue };
+            let p = self.bin().join(id);
+            let Ok(Some(mut o)) = origin(&p, files::SHORT) else { continue };
+            // What was itself deleted keeps its own name.
+            if let Some(rest) = o.from.strip_prefix(from).filter(|x| x.starts_with('/')) {
+                o.from = format!("{to}{rest}");
+                let _ = files::write_atomic(&e.path(), serde_json::to_string_pretty(&o).unwrap_or_default().as_bytes());
+            }
+        }
+    }
+
     fn trashed(&self, id: &str) -> Result<PathBuf> {
         check_file_name(id)?;
         let p = self.bin().join(id);
@@ -139,13 +193,12 @@ impl Store {
         let at = files::now_ms();
         let name = last_of(r).to_string();
         let (stem, ext) = if from.is_file() { split_ext(&name) } else { (name.as_str(), "") };
-        let id = free_name(&bin, &format!("{} {stem}", &time::stamp(at)[..15]), ext, None);
-        let to = bin.join(&id);
+        let to = bin.join(self.free_id(at, stem, ext));
         let dir = self.dir_of(parent_of(r))?;
-        let mut m = meta::load(&dir);
+        let mut m = meta::load_to_change(&dir)?;
         let (card, _) = m.take(&name);
         // The note of where it came from is written first: a crash in between leaves the page where it was.
-        let origin = Origin { v: 1, from: r.to_string(), at, card };
+        let origin = Origin { v: 1, from: r.to_string(), at, card, page: None };
         files::write_atomic(&with(&to, ORIGIN), serde_json::to_string_pretty(&origin).unwrap_or_default().as_bytes())?;
         if let Err(e) = files::rename_retry(&from, &to) {
             let _ = fs::remove_file(with(&to, ORIGIN));
@@ -170,8 +223,9 @@ impl Store {
         fs::create_dir_all(&bin)?;
         let at = files::now_ms();
         let (stem, ext) = split_ext(name);
-        let to = bin.join(free_name(&bin, &format!("{} {stem}", &time::stamp(at)[..15]), ext, None));
-        let origin = Origin { v: 1, from: format!("{page}/{FILES_DIR}/{name}"), at, card: Card::default() };
+        let to = bin.join(self.free_id(at, stem, ext));
+        let id = self.ensure_id(page).ok();
+        let origin = Origin { v: 1, from: format!("{page}/{FILES_DIR}/{name}"), at, card: Card::default(), page: id };
         files::write_atomic(&with(&to, ORIGIN), serde_json::to_string_pretty(&origin).unwrap_or_default().as_bytes())?;
         if let Err(e) = files::rename_retry(&from, &to) {
             let _ = fs::remove_file(with(&to, ORIGIN));
@@ -182,7 +236,7 @@ impl Store {
 
     fn describe_trash(&self, p: &Path) -> Result<TrashItem> {
         let id = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-        let o: Option<Origin> = fs::read(with(p, ORIGIN)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        let o = origin(p, files::SHORT).unwrap_or(None);
         let o = o.filter(|o| parts(&o.from).is_ok() || file_in(&o.from).is_some());
         let kind = match &o {
             Some(o) if file_in(&o.from).is_some() => "file",
@@ -201,13 +255,17 @@ impl Store {
     }
 
     pub fn trash_list(&self) -> Vec<TrashItem> {
-        let mut v: Vec<TrashItem> = fs::read_dir(self.bin())
+        let bin = self.bin();
+        let mut v: Vec<TrashItem> = fs::read_dir(&bin)
             .into_iter()
             .flatten()
             .flatten()
             .filter(|e| {
+                // What lies beside a deleted thing is not a thing of its own. A page called `Browser.history` is.
                 let n = e.file_name().to_string_lossy().to_string();
-                !n.starts_with('.') && !n.ends_with(ORIGIN) && !n.ends_with(HISTORY)
+                let note = n.ends_with(ORIGIN) && e.path().is_file();
+                let versions = n.strip_suffix(HISTORY).is_some_and(|b| past(&bin.join(b)).is_some_and(|h| h == e.path()));
+                !n.starts_with('.') && !note && !versions
             })
             .filter_map(|e| self.describe_trash(&e.path()).ok())
             .collect();
@@ -246,9 +304,10 @@ impl Store {
     pub fn trash_restore(&self, id: &str) -> Result<String> {
         let _one = self.hold();
         let p = self.trashed(id)?;
+        let note = origin(&p, files::LONG)?;
         let item = self.describe_trash(&p)?;
         if item.kind == "file" {
-            return self.restore_file(&p, &item.from);
+            return self.restore_file(&p, &item.from, note.and_then(|o| o.page));
         }
         let name = if item.from.is_empty() { plain_title(id) } else { last_of(&item.from).to_string() };
         let parent = match item.kind.as_str() {
@@ -259,13 +318,15 @@ impl Store {
         };
         let dir = self.dir_of(&parent)?;
         fs::create_dir_all(&dir)?;
+        let mut m = meta::load_to_change(&dir)?;
         let (stem, ext) = if p.is_file() { split_ext(&name) } else { (name.as_str(), "") };
         let free = free_name(&dir, stem, ext, None);
+        let versions = past(&p);
         files::rename_retry(&p, &dir.join(&free))?;
-        history::merge(&with(&p, HISTORY), &dir.join(history::DIR).join(&free));
-        let origin: Option<Origin> = fs::read(with(&p, ORIGIN)).ok().and_then(|b| serde_json::from_slice(&b).ok());
-        if let Some(o) = origin {
-            let mut m = meta::load(&dir);
+        if let Some(h) = versions {
+            history::merge(&h, &dir.join(history::DIR).join(&free));
+        }
+        if let Some(o) = note {
             m.put(&free, o.card);
             if !m.is_empty() {
                 let _ = meta::save(&dir, &mut m);
@@ -275,25 +336,64 @@ impl Store {
         Ok(join_ref(&parent, &free))
     }
 
-    /// A file goes back to its page. Gives the page. When the name is taken by now it gets a number, and nothing is replaced.
-    fn restore_file(&self, p: &Path, from: &str) -> Result<String> {
-        let gone = || StoreError::missing("The page this file belongs to is gone. Put the page back first.");
-        let (page, name) = file_in(from).ok_or_else(gone)?;
-        let dir = self.page_path(page).ok().filter(|d| d.is_dir()).ok_or_else(gone)?.join(FILES_DIR);
+    /// The page with this id. More than one can have it, after a backup came back beside the notebook it was made
+    /// from: then the one at `at` is meant.
+    fn page_with(&self, id: &str, at: &str) -> Option<String> {
+        let has = |r: &str| self.page_path(r).is_ok() && self.dir_of(parent_of(r)).is_ok_and(|d| meta::load(&d).ids.get(last_of(r)).is_some_and(|i| i == id));
+        if has(at) {
+            return Some(at.to_string());
+        }
+        for (_, nb, _, sections) in sections_of(self.root()) {
+            for s in sections {
+                let section = join_ref(&nb, &s.name);
+                let there = meta::load(&self.root().join(&nb).join(&s.name)).ids.into_iter().filter(|(_, i)| i == id).map(|(n, _)| join_ref(&section, &n)).find(|r| self.page_path(r).is_ok());
+                if there.is_some() {
+                    return there;
+                }
+            }
+        }
+        None
+    }
+
+    /// Why a file can't go back, and what to do.
+    fn no_page(&self, id: Option<&str>, page: &str) -> StoreError {
+        let there = self.trash_list().into_iter().filter(|i| i.kind != "file").find(|i| {
+            let same = id.is_some() && origin(&self.bin().join(&i.id), files::SHORT).ok().flatten().is_some_and(|o| o.card.id.as_deref() == id);
+            same || page == i.from || page.starts_with(&format!("{}/", i.from))
+        });
+        StoreError::missing(match there {
+            Some(i) => format!("The page this file belongs to is in the trash too. Put back “{}” first.", i.title),
+            None => "The page this file belongs to is gone. The file stays in the trash.".into(),
+        })
+    }
+
+    /// A file goes back to its page, wherever that is now. Gives the page. When the name is taken by now it gets a
+    /// number, and nothing is replaced.
+    fn restore_file(&self, p: &Path, from: &str, id: Option<String>) -> Result<String> {
+        let (old, name) = file_in(from).ok_or_else(|| self.no_page(None, from))?;
+        let page = match &id {
+            Some(id) => self.page_with(id, old), // never another page that has the old name now
+            None => Some(old.to_string()),
+        };
+        let page = page.ok_or_else(|| self.no_page(id.as_deref(), old))?;
+        let dir = self.page_path(&page).ok().filter(|d| d.is_dir()).ok_or_else(|| self.no_page(id.as_deref(), old))?.join(FILES_DIR);
         fs::create_dir_all(&dir)?;
         let (stem, ext) = split_ext(name);
         files::rename_retry(p, &dir.join(free_name(&dir, stem, ext, None)))?;
         let _ = fs::remove_file(with(p, ORIGIN));
-        Ok(page.to_string())
+        Ok(page)
     }
 
     /// Delete for good. The app asks first, every time.
     pub fn trash_delete(&self, id: &str) -> Result<()> {
         let _one = self.hold();
         let p = self.trashed(id)?;
+        let versions = past(&p);
         if p.is_dir() { fs::remove_dir_all(&p)? } else { fs::remove_file(&p)? }
         let _ = fs::remove_file(with(&p, ORIGIN));
-        let _ = fs::remove_dir_all(with(&p, HISTORY));
+        if let Some(h) = versions {
+            let _ = fs::remove_dir_all(h);
+        }
         Ok(())
     }
 }

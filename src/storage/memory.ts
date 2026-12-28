@@ -7,8 +7,11 @@ import type { AddFileOptions, FileInfo, NotebookNode, PageDoc, PageKind, PageMet
 import { StoreError } from './types';
 
 interface Node { ref: Ref; title: string; color: string | null; order: number; page?: Page }
-interface Page { kind: PageKind; id: string | null; text: string; created: number; modified: number; files: Map<string, Uint8Array>; past: { id: string; at: number; text: string; format: 'txt' | 'md' }[] }
-interface Bin { item: TrashItem; nodes: Node[]; file?: Uint8Array }
+interface Page { kind: PageKind; id: string | null; text: string; created: number; modified: number; files: Map<string, Uint8Array>; past: { id: string; at: number; text: string; format: 'txt' | 'md' }[]; /** Earlier versions of its drawings. */ drawn?: Map<string, { id: string; at: number; text: string }[]> }
+interface Bin { item: TrashItem; nodes: Node[]; file?: Uint8Array; /** For a file: the id of its page. */ page?: string | null }
+/** More than a third went at once. */
+/** The same rule as lost_a_part in transfer.rs. */
+const lostAPart = (old: string, now: string) => { const none = (t: string) => /"(things|strokes)": \[\]/.test(t.slice(-4000)); return (old.length > now.length + 40 && now.length * 5 < old.length * 4) || (none(now) && !none(old)); };
 
 /** Notes that live in memory. Behaves like the real folder; used by unit tests and `npm run dev`. */
 export class MemoryStorage implements Storage {
@@ -57,6 +60,8 @@ export class MemoryStorage implements Storage {
       n.ref = follow(n.ref, from, to);
       this.nodes.set(n.ref, n);
     }
+    // What was deleted from a notebook or section finds its way back there.
+    if (depthOf(from) < 3) for (const b of this.bin.values()) if (b.item.from !== from) b.item.from = follow(b.item.from, from, to);
   }
 
   async tree(): Promise<NotebookNode[]> {
@@ -89,7 +94,7 @@ export class MemoryStorage implements Storage {
     this.get(section, 2);
     const [stem, ext] = p.kind === 'plain' ? splitExt(lastOf(page)) : [lastOf(page), ''];
     const name = this.free(section, stem, ext);
-    return this.meta(this.put(joinRef(section, name), p.kind === 'plain' ? splitExt(name)[0] : name, { ...p, id: this.uid(), files: new Map(p.files), past: [] }));
+    return this.meta(this.put(joinRef(section, name), p.kind === 'plain' ? splitExt(name)[0] : name, { ...p, id: this.uid(), files: new Map(p.files), past: [], drawn: undefined }));
   }
   async makeRich(page: Ref, md: string) {
     const n = this.get(page, 3), p = n.page!;
@@ -178,7 +183,7 @@ export class MemoryStorage implements Storage {
     const file = this.file(page, name), id = this.uid();
     const item: TrashItem = { id, title: name, kind: 'file', from: `${page}/files/${name}`, at: Date.now() };
     this.rich(page).files.delete(name);
-    this.bin.set(id, { item, nodes: [], file });
+    this.bin.set(id, { item, nodes: [], file, page: await this.ensureId(page) });
     return item;
   }
   async trashList() { return [...this.bin.values()].map((b) => b.item).reverse(); }
@@ -198,11 +203,12 @@ export class MemoryStorage implements Storage {
     if (!b) throw new StoreError('notFound', 'That is no longer in the trash.');
     const { from, kind } = b.item, parent = parentOf(from);
     if (b.file) {
-      const page = parentOf(parent);
-      if (this.nodes.get(page)?.page?.kind !== 'rich') throw new StoreError('notFound', 'The page this file belongs to is gone. Put the page back first.');
-      this.store(page, lastOf(from), b.file, false);
+      const page = [...this.nodes.values()].find((n) => n.page?.id === b.page && n.page!.kind === 'rich');
+      const away = [...this.bin.values()].find((x) => x.nodes.some((n) => n.page?.id === b.page));
+      if (!page) throw new StoreError('notFound', away ? `The page this file belongs to is in the trash too. Put back “${away.item.title}” first.` : 'The page this file belongs to is gone. The file stays in the trash.');
+      this.store(page.ref, lastOf(from), b.file, false);
       this.bin.delete(id);
-      return page;
+      return page.ref;
     }
     if (kind !== 'notebook' && !this.nodes.has(parent.split('/')[0])) this.put(parent.split('/')[0], parent.split('/')[0]);
     if (kind === 'page' && !this.nodes.has(parent)) this.put(parent, lastOf(parent));
@@ -284,6 +290,19 @@ export class MemoryStorage implements Storage {
     return { text: v.text, format: v.format };
   }
 
+  async fileHistory(page: Ref, name: string): Promise<Version[]> { return (this.rich(page).drawn?.get(name) ?? []).map((v) => ({ id: v.id, at: v.at, size: v.text.length })); }
+  async fileHistoryRead(page: Ref, name: string, id: string) {
+    const v = this.rich(page).drawn?.get(name)?.find((x) => x.id === id);
+    if (!v) throw new StoreError('notFound', 'That file is no longer there.');
+    return v.text;
+  }
+  async fileRestore(page: Ref, name: string, id: string) {
+    const text = await this.fileHistoryRead(page, name, id), p = this.rich(page), old = p.files.get(name), past = p.drawn!.get(name)!, was = `${this.uid()}.json`;
+    if (old) p.drawn!.set(name, [{ id: was, at: Math.max(Date.now(), past[0].at + 1), text: new TextDecoder().decode(old) }, ...past]);
+    p.files.set(name, new TextEncoder().encode(text));
+    return old ? was : null;
+  }
+
   private info(name: string, size: number): FileInfo {
     const kind = kindOf(name);
     if (!kind) throw new StoreError('badRef', `${splitExt(name)[1].toLowerCase() || 'This file'} files can’t be added to a page.`);
@@ -313,9 +332,19 @@ export class MemoryStorage implements Storage {
   private store(page: Ref, name: string, bytes: Uint8Array, replace: boolean) {
     const p = this.rich(page), base = name.split(/[/\\]/).pop()!;
     this.info(base, 0);
+    if (replace) {
+      if (base !== name) throw new StoreError('badRef', `“${name}” is not a name this app can open.`);
+      const old = p.files.get(name);
+      if (old && kindOf(name) === 'drawing') {
+        const past = p.drawn?.get(name) ?? [], now = Date.now(), was = new TextDecoder().decode(old);
+        if (!past.length || now - past[0].at >= 300_000 || lostAPart(was, new TextDecoder().decode(bytes))) (p.drawn ??= new Map()).set(name, [{ id: `${this.uid()}.json`, at: now, text: was }, ...past]);
+      }
+      p.files.set(name, bytes);
+      return this.info(name, bytes.length);
+    }
     const [stem, ext] = [cleanName(splitExt(base)[0]), splitExt(base)[1].toLowerCase()];
     let file = stem + ext;
-    for (let i = 2; !replace && p.files.has(file); i++) file = `${stem} (${i})${ext}`;
+    for (let i = 2; p.files.has(file); i++) file = `${stem} (${i})${ext}`;
     p.files.set(file, bytes);
     return this.info(file, bytes.length);
   }

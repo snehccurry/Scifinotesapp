@@ -17,6 +17,9 @@ fn bad_char(c: char) -> bool {
         || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }
 
+/// Names of devices. The app never gives one to something new, because older programs can't open it. Things that have
+/// one already are ordinary files on Windows 11, and the first app made and showed them: `Aux. verbs.txt`. They are
+/// safe to open, because every path here starts at the notes folder's full `\\?\` path, where no name is a device.
 fn reserved(stem: &str) -> bool {
     let s = stem.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
     matches!(s.as_str(), "CON" | "PRN" | "AUX" | "NUL")
@@ -46,7 +49,7 @@ pub fn clean_name(name: &str) -> String {
 
 /// A single path part that may already exist on disk, so anything Windows allows is fine except hidden and relative names.
 fn check_part(p: &str) -> Result<()> {
-    if p.is_empty() || p.starts_with('.') || p.ends_with('.') || p.ends_with(' ') || p.chars().any(forbidden) || reserved(p) || p.chars().count() > 255 {
+    if p.is_empty() || p.starts_with('.') || p.ends_with('.') || p.ends_with(' ') || p.chars().any(forbidden) || p.chars().count() > 255 {
         return Err(StoreError::bad(format!("“{p}” is not a name this app can open.")));
     }
     Ok(())
@@ -134,9 +137,10 @@ mod tests {
 
     #[test]
     fn refuses_ways_out_of_the_folder() {
-        for r in ["", "..", "a/..", "a/../b", "/etc", "C:/x", "a//b", "a/b/c/d", "a\\b", ".trash", "a/.history", "a/b:stream", "a/nul", "a/b.", "a/b "] {
+        for r in ["", "..", "a/..", "a/../b", "/etc", "C:/x", "a//b", "a/b/c/d", "a\\b", ".trash", "a/.history", "a/b:stream", "a/b.", "a/b "] {
             assert!(parts(r).is_err(), "{r} should be refused");
         }
+        assert!(parts("English/Aux/Con.txt").is_ok(), "the first app made these, and they are ordinary files");
         assert!(parts("Physics/Waves/Wave equation.txt").is_ok());
     }
 

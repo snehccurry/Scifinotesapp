@@ -94,6 +94,44 @@ export const contract: ContractCase[] = [
     same([await s.trashRestore(item.id), (await s.files(b)).length], [b, 2], 'back');
     await fails(s.trashFile(b, 'none.png'), 'notFound', 'nothing to delete');
   } },
+  { name: 'a file is replaced under the very name it has, and drawings keep what they were', async run(s) {
+    const { waves } = await place(s);
+    const p = (await s.createPage(waves, 'P', 'rich')).ref;
+    const long = 'Ink on How the first steam engines changed the way people worked and travelled in towns';
+    const one = (await s.writeFile(p, `${long} - page 1.ink.json`, 'one', false)).name, two = (await s.writeFile(p, `${long} - page 2.ink.json`, 'two', false)).name;
+    same(one === two, false, 'two names');
+    same((await s.writeFile(p, two, 'x'.repeat(900), true)).name, two, 'the same file');
+    same((await s.files(p)).map((f) => f.size).sort(), [3, 900], 'the other one is as it was');
+    await s.writeFile(p, two, '[]', true);
+    const past = await s.fileHistory(p, two);
+    same(past.map((v) => v.size), [900, 3], 'what it was before it was emptied');
+    same(await s.fileHistoryRead(p, two, past[0].id), 'x'.repeat(900), 'read again');
+    same(await s.fileHistory(p, one), [], 'never changed');
+    const was = await s.fileRestore(p, two, past[0].id);
+    same((await s.files(p)).map((f) => f.size).sort(), [3, 900], 'brought back');
+    same(await s.fileHistoryRead(p, two, was!), '[]', 'and what was there is a version now');
+    // One small thing in a drawing, and then nothing, a moment later.
+    const small = (things: string) => `{ "v": 1, "light": ${'x'.repeat(300)}, "things": [${things}] }`, name = (await s.writeFile(p, 'Box.scene.json', small('1, 2, 3'), false)).name;
+    for (const things of ['1, 2, 3, 4', '1, 2, 3', '1, 2', '']) await s.writeFile(p, name, small(things), true);
+    same((await s.fileHistory(p, name)).map((v) => v.size), [small('1, 2').length, small('1, 2, 3').length], 'the first one, and the last one with something in it');
+    await fails(s.writeFile(p, '../page.md', 'x', true), 'badRef', 'outside');
+  } },
+  { name: 'what was deleted finds its place after a rename', async run(s) {
+    const { nb, waves } = await place(s);
+    const p = (await s.createPage(waves, 'Seaside', 'rich')).ref, q = (await s.createPage(waves, 'Cliffs', 'rich')).ref;
+    await s.writeFile(p, 'sea.png', 'x', false);
+    const file = await s.trashFile(p, 'sea.png'), page = await s.trash(q);
+    await s.rename(p, 'Better name');
+    await s.createPage(waves, 'Seaside', 'rich');
+    const now = (await s.rename(nb, 'Sea')).to;
+    same(await s.trashRestore(file.id), `${now}/Waves/Better name`, 'the same page, not the one with its old name');
+    same(await s.trashRestore(page.id), `${now}/Waves/Cliffs`, 'the same notebook');
+    same((await s.tree()).filter((n) => n.ref === nb || n.ref === now).length, 1, 'no second notebook');
+    const again = await s.trashFile(`${now}/Waves/Better name`, 'sea.png');
+    await s.trash(`${now}/Waves/Better name`);
+    const e = await fails(s.trashRestore(again.id), 'notFound', 'its page is in the trash');
+    same(/in the trash too/.test(e.message), true, 'and that is said');
+  } },
   { name: 'the trash gives things back and replaces nothing', async run(s) {
     const { nb, waves } = await place(s);
     const p = await s.createPage(waves, 'P', 'plain', 'first');

@@ -194,6 +194,19 @@ pub fn history(s: S, page: &str) -> Result<Vec<Version>> {
 pub fn history_read(s: S, page: &str, id: &str) -> Result<VersionText> {
     s.store().history_read(page, id)
 }
+/// The earlier versions of a drawing on a page, and one of them as text.
+#[tauri::command(async)]
+pub fn file_history(s: S, page: &str, name: &str) -> Result<Vec<Version>> {
+    s.reader.file_history(page, name)
+}
+#[tauri::command(async)]
+pub fn file_history_read(s: S, page: &str, name: &str, id: &str) -> Result<String> {
+    s.reader.file_history_read(page, name, id)
+}
+#[tauri::command(async)]
+pub fn file_restore(s: S, page: &str, name: &str, id: &str) -> Result<Option<String>> {
+    s.store().file_restore(page, name, id)
+}
 #[tauri::command(async)]
 pub fn files(s: S, page: &str) -> Result<Vec<FileInfo>> {
     s.store().files(page)

@@ -165,7 +165,7 @@ fn names_that_lead_out_of_the_notes_folder_are_not_followed() {
     let s = Store::open(&inner).unwrap();
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
     let o = zip::write::SimpleFileOptions::default();
-    for n in ["Notes/../../evil.txt", "Notes/N/../../../evil.txt", "Notes/N/S/../../evil.txt", "/Notes/N/evil.txt", "Notes/N/C:/evil.txt", "Notes/N/S/evil.txt:stream", "Notes/N/S/.hidden/evil.txt", "Notes/N/S\\..\\..\\evil.txt", "Notes/N/S/nul", "Notes/.trash/evil.txt", "evil.txt", "Notes/N/S/good.txt"] {
+    for n in ["Notes/../../evil.txt", "Notes/N/../../../evil.txt", "Notes/N/S/../../evil.txt", "/Notes/N/evil.txt", "Notes/N/C:/evil.txt", "Notes/N/S/evil.txt:stream", "Notes/N/S/.hidden/evil.txt", "Notes/N/S\\..\\..\\evil.txt", "Notes/N/S/nul.txt", "Notes/.trash/evil.txt", "evil.txt", "Notes/N/S/good.txt"] {
         z.start_file(n, o).unwrap();
         z.write_all(b"words").unwrap();
     }
@@ -179,7 +179,9 @@ fn names_that_lead_out_of_the_notes_folder_are_not_followed() {
         assert!(s.bring_back(&f, &strs(&[bad]), "backup 28 Dec 2026", &Progress::default()).is_err());
     }
     let there: Vec<String> = all(&empty.0).into_iter().map(|x| x.0).filter(|r| !r.ends_with(".scifi.json")).collect();
-    assert_eq!(there, ["notes/N/S/good.txt"]);
+    // The name of a device is an ordinary file here, as it was in the first app: its words are in it.
+    assert_eq!(there, ["notes/N/S/good.txt", "notes/N/S/nul.txt"]);
+    assert_eq!(s.read_page("N/S/nul.txt").unwrap().text, "words");
 }
 
 #[test]

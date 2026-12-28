@@ -429,3 +429,85 @@ fn exports_are_whole_and_leave_the_app_s_own_files_behind() {
     assert_eq!(fs::read_to_string(out.0.join("Page.html")).unwrap(), "<img src=\"data:image/png;base64,cGljdHVyZQ==\"><video src=\"");
     assert_eq!(fs::read(out.0.join("Page files/b.mp4")).unwrap(), b"film");
 }
+
+/// Names Windows once kept for devices. The first app makes files with them on Windows 11, and lists them.
+#[test]
+fn old_pages_with_the_names_of_devices_are_shown_opened_and_backed_up() {
+    let t = Tmp::new("devices");
+    let root = PathBuf::from(format!(r"\\?\{}", t.0.display()));
+    let pages = ["English/Grammar/Aux. verbs.txt", "English/Grammar/Con.txt", "English/Grammar/COM1.txt", "English/Grammar/Nul. hypothesis.txt", "English/Aux/a.txt", "Prn/Notes/b.txt"];
+    for p in pages {
+        let p = root.join(p.replace('/', "\\"));
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, "words").unwrap();
+    }
+    let mut s = Store::open(&t.0).unwrap();
+    let tree = s.tree();
+    let mut seen: Vec<String> = tree.iter().flat_map(|n| &n.sections).flat_map(|x| &x.pages).map(|p| p.r.clone()).collect();
+    seen.sort();
+    let mut all = pages.map(String::from).to_vec();
+    all.sort();
+    assert_eq!(seen, all);
+    for p in pages {
+        assert_eq!(s.read_page(p).unwrap().text, "words", "{p}");
+        s.save_page(p, "more words", None, true).unwrap();
+        assert_eq!(s.history(p).unwrap().len(), 1, "{p}");
+    }
+    let out = Tmp::new("devices-out");
+    let zip = out.0.join("b.zip");
+    let made = s.backup(&zip, "test", 0, &Default::default()).unwrap();
+    assert_eq!((made.notebooks, made.pages), (2, 6), "nothing is left out without a word");
+    let back = s.bring_back(&zip, &["Prn".into(), "English".into()], "backup", &Default::default()).unwrap();
+    assert_eq!((back.notebooks.len(), back.damaged.len()), (2, 0));
+    assert_eq!(s.read_page("English (backup)/Grammar/Con.txt").unwrap().text, "more words");
+    // The trash and a new name work too, and new things get names every program can open.
+    let item = s.trash("English/Grammar/Con.txt").unwrap();
+    assert_eq!(s.trash_restore(&item.id).unwrap(), "English/Grammar/Con.txt");
+    assert_eq!(s.rename("English/Aux", "Helping verbs").unwrap().to, "English/Helping verbs");
+    assert_eq!(s.create_page("English/Grammar", "Con", Kind::Rich, "").unwrap().r, "English/Grammar/Con_");
+}
+
+/// Another program has the list of titles open and shares it with nobody.
+#[cfg(windows)]
+#[test]
+fn a_list_of_titles_that_is_in_use_is_not_an_empty_one() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let t = Tmp::new("in-use");
+    let mut s = Store::open(&t.0).unwrap();
+    s.create_notebook("N").unwrap();
+    s.create_section("N", "S").unwrap();
+    for title in ["Why: a/b?", "What is 5/7?"] {
+        s.create_page("N/S", title, Kind::Rich, "").unwrap();
+    }
+    s.move_to("N/S/What is 5-7", "N/S", Some(0)).unwrap();
+    s.set_color("N/S", Some("rose".into())).unwrap();
+    let list = t.0.join("N/S/.scifi.json");
+    let titles = |s: &Store| s.tree()[0].sections[0].pages.iter().map(|p| p.title.clone()).collect::<Vec<_>>();
+    let before = fs::read(&list).unwrap();
+    let hold = |ms: u64| {
+        let f = fs::OpenOptions::new().read(true).share_mode(4).open(&list).unwrap(); // only deleting is shared
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(ms));
+            drop(f);
+        })
+    };
+    // For a moment: the app waits.
+    let h = hold(900);
+    let new = s.create_page("N/S", "How: 1/2?", Kind::Rich, "words").unwrap();
+    h.join().unwrap();
+    assert_eq!(titles(&s), ["What is 5/7?", "Why: a/b?", "How: 1/2?"]);
+    assert!(new.id.is_some());
+    // For longer: nothing is changed, and that is said. A new page is made all the same, under a plain name.
+    let after = fs::read(&list).unwrap();
+    assert!(after.len() > before.len());
+    let h = hold(14_000);
+    for r in [s.rename("N/S/Why a-b", "Because").map(|_| ()), s.set_order("N/S", vec![]), s.trash("N/S/Why a-b").map(|_| ())] {
+        assert!(r.unwrap_err().text().contains("Another program is using"));
+    }
+    assert_eq!(s.create_page("N/S", "Now: 3/4?", Kind::Plain, "kept").unwrap().r, "N/S/Now 3-4.txt");
+    h.join().unwrap();
+    assert_eq!(fs::read(&list).unwrap(), after);
+    assert_eq!(titles(&s), ["What is 5/7?", "Why: a/b?", "How: 1/2?", "Now 3-4"]);
+    s.rename("N/S/Why a-b", "Because").unwrap();
+    assert_eq!(titles(&s)[1], "Because");
+}

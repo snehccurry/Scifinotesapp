@@ -131,6 +131,13 @@ export interface Storage {
   history(page: Ref): Promise<Version[]>;
   historyRead(page: Ref, id: string): Promise<VersionText>;
 
+  /** The earlier versions of a drawing on this page, newest first. Its file may be gone from the page. */
+  fileHistory(page: Ref, name: string): Promise<Version[]>;
+  /** One of them, as the text of the drawing. */
+  fileHistoryRead(page: Ref, name: string, id: string): Promise<string>;
+  /** Bring one back. What is there now is kept as a version first: gives its id, or null when there was nothing. */
+  fileRestore(page: Ref, name: string, id: string): Promise<string | null>;
+
   files(page: Ref): Promise<FileInfo[]>;
   /** Address of a page's file for <img>, <video> and fetch. Only works inside the app. */
   fileUrl(page: Ref, name: string): string;
@@ -144,6 +151,9 @@ export interface Storage {
   appendFile(page: Ref, name: string, data: Uint8Array, at: number): Promise<FileInfo>;
   /** Write over a few bytes inside a recording: its length, which is only known when it ends. */
   fillFile(page: Ref, name: string, data: Uint8Array, at: number): Promise<FileInfo>;
-  /** Write a small file whole. `replace` overwrites the file of that name; drawings keep the old one in history. */
+  /**
+   * Write a small file whole. `replace` overwrites the file of that very name; drawings keep the old one in history.
+   * Without it the name is tidied and made free: use the one that comes back.
+   */
   writeFile(page: Ref, name: string, data: Uint8Array | string, replace: boolean): Promise<FileInfo>;
 }

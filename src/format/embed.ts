@@ -19,15 +19,16 @@ export interface Embed {
   data: Record<string, unknown>;
 }
 
-const LINE = /^(!?)\[((?:\\.|[^\\\]])*)\]\(files\/([^()\s]+)\)(?:<!--scifi (\{.*\})-->)?\s*$/;
+// Other programs also write a name with spaces as it is, between < and >.
+const LINE = /^(!?)\[((?:\\.|[^\\\]])*)\]\((?:files\/([^()\s]+)|<files\/([^<>]+)>)\)(?:<!--scifi (\{.*\})-->)?\s*$/;
 
 export function readEmbed(line: string): Embed | null {
   const m = LINE.exec(line);
   if (!m) return null;
   let src: string, data: Record<string, unknown> = {};
   try {
-    src = decodeURIComponent(m[3]);
-    if (m[4]) data = JSON.parse(m[4]);
+    src = decodeURIComponent(m[3] ?? m[4]);
+    if (m[5]) data = JSON.parse(m[5]);
   } catch {
     return null;
   }

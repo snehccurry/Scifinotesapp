@@ -329,7 +329,7 @@ impl Store {
     /// not a failure of the whole: at worst the page shows its file name and sorts by age.
     fn add(&self, parent: &str, name: &str, card: Card, at: Option<usize>) -> Result<()> {
         let dir = self.dir_of(parent)?;
-        let mut m = meta::load(&dir);
+        let mut m = meta::load_to_change(&dir)?;
         m.put(name, card);
         if let Some(i) = at {
             // Write down the order people see now, then place the newcomer in it.
@@ -430,7 +430,7 @@ impl Store {
         }
         let page = self.page_path(r)?;
         if !old.is_empty() {
-            history::keep(&f, &history::dir_for(&page, page.is_file()), keep || !shape.utf8 || much_less(&now, &fresh))?;
+            history::keep(&f, &history::dir_for(&page, page.is_file()), keep || !shape.utf8 || much_less(now.len(), fresh.len()))?;
         }
         let bytes = files::encode(&fresh, files::Shape { utf8: true, ..shape });
         files::write_checked(&f, &bytes, None, || {
@@ -465,6 +465,7 @@ impl Store {
         let old = last_of(r).to_string();
         let ext = if from.is_file() { split_ext(&old).1.to_string() } else { String::new() };
         let dir = self.dir_of(&parent)?;
+        let mut m = meta::load_to_change(&dir)?;
         let stem = clean_name(title);
         let name = if format!("{stem}{ext}") == old { old.clone() } else { free_name(&dir, &stem, &ext, Some(&from)) };
         if name != old {
@@ -473,7 +474,6 @@ impl Store {
                 history::merge(&dir.join(history::DIR).join(&old), &dir.join(history::DIR).join(&name));
             }
         }
-        let mut m = meta::load(&dir);
         let had = m.titles.contains_key(&old);
         let (mut card, at) = m.take(&old);
         card.title = if clean_name(title) == title.trim() { None } else { Self::card(title, &stem).title };
@@ -490,6 +490,7 @@ impl Store {
         }
         let to = join_ref(&parent, &name);
         self.follow(r, &to);
+        self.follow_in_trash(r, &to);
         Ok(Moved { from: r.to_string(), to })
     }
 
@@ -509,6 +510,11 @@ impl Store {
         let old_dir = self.dir_of(parent_of(r))?;
         let old = last_of(r).to_string();
         let same = parent_of(r) == parent;
+        // Both lists are looked at first: when one of them can't be read, nothing moves.
+        let mut m = meta::load_to_change(&old_dir)?;
+        if !same {
+            meta::load_to_change(&dir)?;
+        }
         let name = if same {
             old.clone()
         } else {
@@ -521,7 +527,6 @@ impl Store {
                 history::merge(&old_dir.join(history::DIR).join(&old), &dir.join(history::DIR).join(&name));
             }
         }
-        let mut m = meta::load(&old_dir);
         let (card, _) = m.take(&old);
         if !same && old_dir.join(meta::FILE).exists() {
             let _ = meta::save(&old_dir, &mut m);
@@ -532,6 +537,7 @@ impl Store {
         }
         let to = join_ref(parent, &name);
         self.follow(r, &to);
+        self.follow_in_trash(r, &to);
         Ok(Moved { from: r.to_string(), to })
     }
 
@@ -560,7 +566,7 @@ impl Store {
             check_file_name(n)?;
         }
         let dir = self.dir_of(parent)?;
-        let mut m = meta::load(&dir);
+        let mut m = meta::load_to_change(&dir)?;
         m.order = order;
         meta::save(&dir, &mut m)
     }
@@ -573,7 +579,7 @@ impl Store {
         }
         self.path(r)?;
         let dir = self.dir_of(parent_of(r))?;
-        let mut m = meta::load(&dir);
+        let mut m = meta::load_to_change(&dir)?;
         match color {
             Some(c) => m.colors.insert(last_of(r).into(), c),
             None => m.colors.remove(last_of(r)),
@@ -586,7 +592,7 @@ impl Store {
         let _one = self.hold();
         self.page_path(r)?;
         let dir = self.dir_of(parent_of(r))?;
-        let mut m = meta::load(&dir);
+        let mut m = meta::load_to_change(&dir)?;
         if let Some(id) = m.ids.get(last_of(r)) {
             return Ok(id.clone());
         }
@@ -607,7 +613,8 @@ impl Store {
         let section = parent_of(r).to_string();
         let dir = self.existing(&section, 2)?;
         let old = last_of(r).to_string();
-        let title = self.page_meta(r)?.title;
+        let before = meta::load_to_change(&dir)?;
+        let title = before.title(&old, split_ext(&old).0);
         let when = fs::metadata(&from)?.created().ok();
         let tmp = files::temp_beside(&dir.join("x"));
         let made = (|| -> Result<()> {
@@ -626,7 +633,6 @@ impl Store {
         }
         let name = free_name(&dir, split_ext(&old).0, "", None);
         files::rename_retry(&tmp, &dir.join(&name))?;
-        let before = meta::load(&dir);
         let mut m = before.clone();
         let (mut card, at) = m.take(&old);
         card.title = (title != name).then_some(title);
@@ -660,8 +666,8 @@ impl Store {
 
 /// More than a third of a page went in one save: select all and one key is enough. Keep what was there, even if
 /// a version was kept a minute ago.
-fn much_less(before: &str, after: &str) -> bool {
-    before.len() > after.len() + 200 && after.len() * 3 < before.len() * 2
+pub(crate) fn much_less(before: usize, after: usize) -> bool {
+    before > after + 200 && after * 3 < before * 2
 }
 
 /// Copy a file or a folder. Hidden names (history, temporary files) stay behind unless the folder itself is one.

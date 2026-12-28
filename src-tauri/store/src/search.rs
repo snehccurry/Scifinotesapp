@@ -10,7 +10,6 @@ use crate::store::{pages_of, sections_of, Kind, PageMeta, PAGE_FILE};
 use crate::words::{Link, Words};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -89,9 +88,10 @@ struct Entry {
     links: Vec<Link>,
 }
 
-fn read(path: &Path) -> Words {
+/// None when another program has the file open just now.
+fn read(path: &Path) -> Option<Words> {
     let md = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("md"));
-    fs::read(path).map(|b| Words::of(&files::decode(&b).0, md)).unwrap_or_default()
+    files::read_patient(path, files::SHORT).ok().map(|b| Words::of(&files::decode(&b).0, md))
 }
 
 pub struct Index {
@@ -133,6 +133,10 @@ impl Index {
                 s.spawn(move || {
                     for e in some {
                         let w = read(&e.path);
+                        if w.is_none() {
+                            e.stamp.1 = u64::MAX; // no file has this size, so it is read again next time
+                        }
+                        let w = w.unwrap_or_default();
                         (e.text, e.tags, e.links) = (Some(w.text), w.tags, w.links);
                     }
                 });
@@ -165,7 +169,7 @@ impl Index {
             let text = match &e.text {
                 Some(t) => t,
                 None => {
-                    again = read(&e.path).text;
+                    again = read(&e.path).unwrap_or_default().text;
                     &again
                 }
             };

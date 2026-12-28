@@ -21,8 +21,10 @@ export const splitExt = (n: string): [string, string] => {
 const BAD = /[<>:"/\\|?*\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu;
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 const JOINS = /(?<=[\p{Alphabetic}\p{N}])[/\\|:](?=[\p{Alphabetic}\p{N}])/gu;
+/** Letters in a name, without the ending. The same number as in names.rs. */
+export const MOST_NAME = 80;
 export function cleanName(name: string): string {
-  const s = [...name.replace(JOINS, '-').replace(BAD, '').trim().replace(/^\.+|\.+$/g, '').trim()].slice(0, 80).join('').replace(/[\s.]+$/u, '');
+  const s = [...name.replace(JOINS, '-').replace(BAD, '').trim().replace(/^\.+|\.+$/g, '').trim()].slice(0, MOST_NAME).join('').replace(/[\s.]+$/u, '');
   if (!s) return 'Untitled';
   // The mark goes before the first dot: Windows still takes "nul.txt_" for the device "nul".
   const stem = s.split('.')[0].trimEnd();

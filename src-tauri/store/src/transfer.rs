@@ -3,10 +3,11 @@
 
 use crate::error::{Result, StoreError};
 use crate::files;
-use crate::history;
+use crate::history::{self, Version};
 use crate::kinds;
 use crate::names::*;
 use crate::store::{Store, FILES_DIR};
+use crate::time;
 use serde::Serialize;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom};
@@ -29,14 +30,31 @@ pub struct FileInfo {
     pub mime: String,
 }
 
+fn known(name: &str) -> Result<()> {
+    if kinds::of(name).is_some() {
+        return Ok(());
+    }
+    let ext = split_ext(name).1;
+    let e = if ext.is_empty() { "This file".to_string() } else { format!("{} files", ext.to_ascii_lowercase()) };
+    Err(StoreError::bad(format!("{e} can’t be added to a page.")))
+}
+
+/// A tidy name for something new, made from any name.
 fn wanted(name: &str) -> Result<(String, String)> {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    known(base)?;
     let (stem, ext) = split_ext(base);
-    if kinds::of(base).is_none() {
-        let e = if ext.is_empty() { "This file".to_string() } else { format!("{} files", ext.to_ascii_lowercase()) };
-        return Err(StoreError::bad(format!("{e} can’t be added to a page.")));
-    }
     Ok((clean_name(stem), ext.to_ascii_lowercase()))
+}
+
+/// A fifth of a drawing went in one save, or everything in it. What was there stays, however new it is. Small drawings
+/// are mostly made of what is around their lines and things, so an empty one is known by its words and not by its size.
+fn lost_a_part(old: &[u8], new: &[u8]) -> bool {
+    let empty = |b: &[u8]| {
+        let end = String::from_utf8_lossy(&b[b.len().saturating_sub(4000)..]).to_string();
+        ["\"things\": []", "\"strokes\": []"].iter().any(|x| end.contains(x))
+    };
+    (old.len() > new.len() + 40 && new.len() * 5 < old.len() * 4) || (empty(new) && !empty(old))
 }
 
 impl Store {
@@ -86,19 +104,71 @@ impl Store {
 
     /// Write a small file whole: a drawing, a preview picture, a captured frame. With `replace` it takes the
     /// place of the file of that name and, for drawings, the old one goes to history. Without, it gets a free name.
+    ///
+    /// A name to replace is meant to the letter. Tidying it could make it the name of another file: two long names
+    /// that differ only at the end, such as `… (2).ink.json`, would both be cut to the same one.
     pub fn write_file(&self, page: &str, name: &str, bytes: &[u8], replace: bool) -> Result<FileInfo> {
         let _one = self.hold();
         let dir = self.files_dir(page)?;
-        let (stem, ext) = wanted(name)?;
+        let file = if replace {
+            check_file_name(name)?;
+            known(name)?;
+            name.to_string()
+        } else {
+            let (stem, ext) = wanted(name)?;
+            free_name(&dir, &stem, &ext, None)
+        };
         fs::create_dir_all(&dir)?;
-        let file = if replace { format!("{stem}{ext}") } else { free_name(&dir, &stem, &ext, None) };
         let p = dir.join(&file);
-        if replace && p.is_file() && kinds::of(&file).is_some_and(|k| k.0 == "drawing") {
-            let past = self.page_path(page)?.join(history::DIR).join(FILES_DIR).join(&file);
-            history::keep(&p, &past, false)?;
+        if replace && kinds::of(&file).is_some_and(|k| k.0 == "drawing") {
+            match files::read_patient(&p, files::LONG) {
+                // Emptied, or most of it gone at once: what was there stays, however new it is.
+                Ok(old) => history::keep(&p, &self.past_of(page, &file)?, lost_a_part(&old, bytes))?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
         }
         files::write_atomic(&p, bytes)?;
         self.info(page, &file)
+    }
+
+    /// Where the earlier versions of one of a page's drawings are.
+    fn past_of(&self, page: &str, name: &str) -> Result<PathBuf> {
+        check_file_name(name)?;
+        Ok(self.page_path(page)?.join(history::DIR).join(FILES_DIR).join(name))
+    }
+
+    /// The earlier versions of a drawing, newest first. The drawing itself may be gone from the page.
+    pub fn file_history(&self, page: &str, name: &str) -> Result<Vec<Version>> {
+        Ok(history::list(&self.past_of(page, name)?))
+    }
+
+    /// One of them, as text. Drawings are text.
+    pub fn file_history_read(&self, page: &str, name: &str, id: &str) -> Result<String> {
+        if time::parse(id).is_none() || !kinds::of(name).is_some_and(|k| k.0 == "drawing") {
+            return Err(StoreError::bad("That is not a saved version."));
+        }
+        check_file_name(id)?;
+        Ok(files::decode(&files::read_patient(&self.past_of(page, name)?.join(id), files::LONG)?).0)
+    }
+
+    /// Bring one of them back. What is there now becomes a version first, whatever its age. Gives the id of that one,
+    /// for the way back, or nothing when the drawing was gone.
+    pub fn file_restore(&self, page: &str, name: &str, id: &str) -> Result<Option<String>> {
+        let old = self.file_history_read(page, name, id)?;
+        let _one = self.hold();
+        let (p, past) = (self.files_dir(page)?.join(name), self.past_of(page, name)?);
+        let was = match files::read_patient(&p, files::LONG) {
+            Ok(_) => {
+                history::keep(&p, &past, true)?;
+                history::list(&past).first().map(|v| v.id.clone())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        fs::create_dir_all(self.files_dir(page)?)?;
+        files::write_atomic(&p, old.as_bytes())?;
+        Ok(was)
     }
 
     /// Add to the end of a sound while it is being recorded, so that a crash keeps everything up to the last piece.

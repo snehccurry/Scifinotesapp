@@ -45,6 +45,25 @@ pub fn rename_retry(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Read a file that another program may have open for a moment without sharing it. Gives up after `patience`
+/// milliseconds: the caller must then never take it for a file that is not there.
+pub fn read_patient(path: &Path, patience: u64) -> std::io::Result<Vec<u8>> {
+    let (mut spent, mut wait) = (0, 10);
+    loop {
+        match fs::read(path) {
+            Err(e) if spent < patience && matches!(e.raw_os_error(), Some(32) | Some(33)) => {
+                std::thread::sleep(Duration::from_millis(wait));
+                spent += wait;
+                wait = (wait * 2).min(160);
+            }
+            r => return r,
+        }
+    }
+}
+/// How long to wait before something is changed, and before something is only shown.
+pub const LONG: u64 = 2500;
+pub const SHORT: u64 = 300;
+
 pub fn set_created(f: &File, when: SystemTime) {
     #[cfg(windows)]
     {

@@ -1,6 +1,6 @@
 //! settings.json, kept outside the notes folder. The web side has the same shape in src/core/settings.ts.
 
-use scifi_store::files::write_atomic;
+use scifi_store::files::{read_patient, write_atomic, LONG};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -127,12 +127,12 @@ pub fn usual_notes() -> PathBuf {
 
 /// The notes folder somebody picked in the settings, if any.
 pub fn picked_notes(dir: &Path) -> Option<PathBuf> {
-    let all: Value = serde_json::from_slice(&std::fs::read(dir.join("settings.json")).ok()?).ok()?;
+    let all: Value = serde_json::from_slice(&read_patient(&dir.join("settings.json"), LONG).ok()?).ok()?;
     all.get("folder").and_then(Value::as_str).filter(|f| !f.trim().is_empty()).map(PathBuf::from)
 }
 
 pub fn load(dir: &Path, notes: &Path) -> Settings {
-    match std::fs::read(dir.join("settings.json")) {
+    match read_patient(&dir.join("settings.json"), LONG) {
         Ok(b) => match serde_json::from_slice::<Value>(&b) {
             Ok(Value::Object(m)) => {
                 let mut s = Settings::default().merge(m.clone());

@@ -408,3 +408,110 @@ fn one_file_of_a_page_goes_to_the_trash_and_back() {
     s.trash_delete(&i.id).unwrap();
     assert_eq!(fs::read_dir(t.0.join(".trash")).unwrap().count(), 0);
 }
+
+#[test]
+fn drawings_with_long_names_never_take_each_others_place() {
+    let t = Tmp::new("long-names");
+    let s = t.open();
+    let nb = s.create_notebook("N").unwrap();
+    let sec = s.create_section(&nb, "S").unwrap();
+    let p = s.create_page(&sec, "P", Kind::Rich, "").unwrap().r;
+    let same = "Ink on How the first steam engines changed the way people worked and travelled in towns";
+    for end in [".ink.json", ".scene.json"] {
+        // Two names that are the same for as long as a name may be.
+        let one = s.write_file(&p, &format!("{same} - page 1{end}"), b"one", false).unwrap().name;
+        let two = s.write_file(&p, &format!("{same} - page 2{end}"), b"two", false).unwrap().name;
+        assert_ne!(one, two);
+        for words in ["two, more", "two, and more again"] {
+            assert_eq!(s.write_file(&p, &two, words.as_bytes(), true).unwrap().name, two, "the very file that was named");
+        }
+        let read = |n: &str| t.read(&format!("{p}/files/{n}"));
+        assert_eq!((read(&one).as_str(), read(&two).as_str()), ("one", "two, and more again"));
+    }
+    for bad in ["../page.md", "a/b.ink.json", ".x.ink.json", "run.exe"] {
+        assert!(s.write_file(&p, bad, b"x", true).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_drawing_that_was_emptied_can_be_brought_back() {
+    let t = Tmp::new("drawing-past");
+    let s = t.open();
+    let nb = s.create_notebook("N").unwrap();
+    let sec = s.create_section(&nb, "S").unwrap();
+    let p = s.create_page(&sec, "P", Kind::Rich, "").unwrap().r;
+    let (first, full) = (format!("[{}]", "1,".repeat(300)), format!("[{}]", "1,".repeat(400)));
+    for words in [first.as_str(), full.as_str(), "[]"] {
+        s.write_file(&p, "House.scene.json", words.as_bytes(), true).unwrap();
+    }
+    let past = s.file_history(&p, "House.scene.json").unwrap();
+    assert_eq!(past.len(), 2, "the one from the start, and the full one from a moment ago");
+    assert_eq!(s.file_history_read(&p, "House.scene.json", &past[0].id).unwrap(), full);
+    assert!(s.file_history(&p, "None.scene.json").unwrap().is_empty());
+    // Bringing one back keeps what is there now, though it is only a moment old, and that is the way back.
+    let was = s.file_restore(&p, "House.scene.json", &past[0].id).unwrap().unwrap();
+    assert_eq!(t.read(&format!("{p}/files/House.scene.json")), full);
+    assert_eq!(s.file_history_read(&p, "House.scene.json", &was).unwrap(), "[]");
+    let again = s.file_restore(&p, "House.scene.json", &was).unwrap().unwrap();
+    assert_eq!((t.read(&format!("{p}/files/House.scene.json")).as_str(), s.file_history_read(&p, "House.scene.json", &again).unwrap()), ("[]", full.clone()));
+    s.trash_file(&p, "House.scene.json").unwrap();
+    assert_eq!(s.file_restore(&p, "House.scene.json", &again).unwrap(), None, "its file was gone");
+    assert_eq!(t.read(&format!("{p}/files/House.scene.json")), full);
+    for (name, id) in [("House.scene.json", "../../page.md"), ("../page.md", past[0].id.as_str()), ("a.png", past[0].id.as_str())] {
+        assert!(s.file_history_read(&p, name, id).is_err(), "{name} {id}");
+    }
+}
+
+#[test]
+fn what_was_deleted_finds_its_place_after_renames() {
+    let t = Tmp::new("follow");
+    let mut s = t.open();
+    let nb = s.create_notebook("S").unwrap();
+    let sec = s.create_section(&nb, "Coast").unwrap();
+    let p = s.create_page(&sec, "Seaside", Kind::Rich, "words").unwrap().r;
+    let other = s.create_page(&sec, "Cliffs", Kind::Plain, "high").unwrap().r;
+    s.write_file(&p, "sea.png", b"sea", false).unwrap();
+    s.write_file(&p, "sand.png", b"sand", false).unwrap();
+    let (sea, sand) = (s.trash_file(&p, "sea.png").unwrap(), s.trash_file(&p, "sand.png").unwrap());
+    let cliffs = s.trash(&other).unwrap();
+
+    // The page gets another name, and a new page takes the old one. Then the notebook gets another name too.
+    let now = s.rename(&p, "Better name").unwrap().to;
+    let new = s.create_page(&sec, "Seaside", Kind::Rich, "another page").unwrap().r;
+    assert_eq!(s.trash_restore(&sea.id).unwrap(), now);
+    assert!(s.files(&new).unwrap().is_empty(), "not into the page that only has the old name");
+    s.rename("S", "Sea").unwrap();
+    s.rename("Sea/Coast", "Shore").unwrap();
+    assert_eq!(s.trash_restore(&cliffs.id).unwrap(), "Sea/Shore/Cliffs.txt");
+    assert_eq!(s.tree().len(), 1, "no second notebook was made for it");
+    let away = s.create_section("Sea", "Away").unwrap();
+    let now = s.move_to("Sea/Shore/Better name", &away, None).unwrap().to;
+    assert_eq!(s.trash_restore(&sand.id).unwrap(), now);
+    assert_eq!(s.files(&now).unwrap().len(), 2);
+
+    // Its page is in the trash as well, or gone for good: that is said, and the file stays.
+    let sea = s.trash_file(&now, "sea.png").unwrap();
+    let page = s.trash(&now).unwrap();
+    let why = |r: scifi_store::Result<String>| r.unwrap_err().text().to_string();
+    assert_eq!(why(s.trash_restore(&sea.id)), "The page this file belongs to is in the trash too. Put back “Better name” first.");
+    s.trash_delete(&page.id).unwrap();
+    assert_eq!(why(s.trash_restore(&sea.id)), "The page this file belongs to is gone. The file stays in the trash.");
+    assert_eq!(s.trash_list().len(), 1);
+}
+
+#[test]
+fn a_page_called_history_is_in_the_trash_like_any_other() {
+    let t = old_notes();
+    let s = t.open();
+    s.create_page("Physics/Waves", "Browser.history", Kind::Rich, "kept").unwrap();
+    s.create_page("Physics/Waves", "Browser", Kind::Rich, "another").unwrap();
+    s.save_page("Physics/Waves/Doppler effect.txt", "words with a past", None, true).unwrap();
+    let ids: Vec<String> = ["Browser.history", "Browser", "Doppler effect.txt"].iter().map(|n| s.trash(&format!("Physics/Waves/{n}")).unwrap().id).collect();
+    let titles: Vec<String> = s.trash_list().into_iter().map(|i| i.title).collect();
+    assert_eq!(titles.len(), 4, "with the old idea, and without the versions of the plain page: {titles:?}");
+    assert!(titles.iter().any(|x| x == "Browser.history"));
+    s.trash_delete(&ids[1]).unwrap();
+    assert_eq!(s.trash_restore(&ids[0]).unwrap(), "Physics/Waves/Browser.history", "and deleting “Browser” left it alone");
+    assert_eq!(s.trash_restore(&ids[2]).unwrap(), "Physics/Waves/Doppler effect.txt");
+    assert_eq!(s.history("Physics/Waves/Doppler effect.txt").unwrap().len(), 1);
+}
