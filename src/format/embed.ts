@@ -25,6 +25,8 @@ const LINE = /^(!?)\[((?:\\.|[^\\\]])*)\]\((?:files\/([^()\s]+)|<files\/([^<>]+)
 export function readEmbed(line: string): Embed | null {
   const m = LINE.exec(line);
   if (!m) return null;
+  // `a.png#left` and `a.png?big` say more than a name. We write such a sign as its number when it is part of the name.
+  if (kindOf(/^([^#?]*)[#?]/.exec(m[3] ?? m[4])?.[1] ?? '')) return null;
   let src: string, data: Record<string, unknown> = {};
   try {
     src = decodeURIComponent(m[3] ?? m[4]);

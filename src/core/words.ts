@@ -26,6 +26,20 @@ const FRONT = /^---\n([\s\S]*?)\n---\n*/;
 const PUNCT = /[!-/:-@[-`{-~]/;
 const once = (list: string[]) => [...new Set(list)];
 
+/** Where the formula ends that begins at this `$`, or 0. Its `*` and `_` are its own: `format/kept.ts` has the whole rule. */
+function formula(s: string, at: number, row: boolean): number {
+  const sign = s[at + 1] === '$' ? '$$' : '$', from = at + sign.length, gap = (c: string | undefined) => c === undefined || /\s/.test(c);
+  if (s[at - 1] === '$' || s[from] === '$' || (sign === '$' && gap(s[from]))) return 0;
+  for (let i = from; i < s.length; i++) {
+    if (s[i] === '\\') { i++; continue; }
+    if (row && s[i] === '|') return 0;
+    if (!s.startsWith(sign, i)) continue;
+    const end = i + sign.length;
+    return s[end] === '$' || (sign === '$' && (gap(s[i - 1]) || /\d/.test(s[end] ?? ''))) || /`|\*\*|~~|\]\(|<br/.test(s.slice(at, end)) ? 0 : end;
+  }
+  return 0;
+}
+
 export function readWords(text: string, md: boolean): Words {
   if (!md) {
     const links = [...text.matchAll(/\[\[([^\]\n]*)\]\]/g)].map((m) => ({ title: m[1].split('|')[0].trim() }));
@@ -79,6 +93,10 @@ export function readWords(text: string, md: boolean): Words {
         const code = Number(n[1]);
         t += code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : n[0];
         i += n[0].length;
+      } else if (c === '$' && formula(s, i, row)) {
+        const end = formula(s, i, row), it = s.slice(i, end);
+        t += row ? it.replaceAll('\\|', '|') : it;
+        i = end;
       } else if (s.startsWith('<!--', i)) {
         comment = true;
         i += 4;
@@ -123,7 +141,10 @@ export function readWords(text: string, md: boolean): Words {
     return t;
   };
 
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n'), bare = (l: string | undefined) => l?.replace(/^[\s>]+/, '').trimEnd() ?? '';
+  let math = -1; // the last line of a formula that has more than one
+  for (const [n, line] of lines.entries()) {
+    if (n <= math) { out.push(bare(line)); continue; }
     const body = line.trimStart();
     if (fence) {
       const m = /^(`+|~+)\s*$/.exec(body);
@@ -135,6 +156,11 @@ export function readWords(text: string, md: boolean): Words {
     if (open) {
       fence = { mark: open[1][0], n: open[1].length };
       continue;
+    }
+    if (rest.startsWith('$$') && !rest.includes('$$', 2)) {
+      let end = n + 1;
+      while (bare(lines[end]) && !lines[end].includes('$$')) end++;
+      if (bare(lines[end])) { math = end; out.push(rest.trimEnd()); continue; }
     }
     const row = rest.startsWith('|');
     if (row && /^[|\-: ]+$/.test(rest)) continue;

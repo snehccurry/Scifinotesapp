@@ -10,7 +10,7 @@ import { stampText } from '../plain/keys';
 import * as finding from './find';
 import { isVacant } from './indent';
 import { linkPlugin, renamed } from './links';
-import { looksLikeMarkdown, paragraphs, powers } from './paste';
+import { looksLikeCode, looksLikeMarkdown, paragraphs, pasted, powers } from './paste';
 import { markdownRules, richExtensions } from './schema';
 
 export interface RichEditor extends PageEditor {
@@ -27,6 +27,14 @@ function firstWords(doc: PMNode): Selection {
   let at = Selection.atStart(doc);
   if (at instanceof NodeSelection) doc.descendants((n, pos) => { if (at instanceof NodeSelection && n.isTextblock) at = TextSelection.create(doc, pos + 1); return at instanceof NodeSelection; });
   return at;
+}
+
+/** Something whole that was clicked, such as a picture or a piece that is kept as it is: what comes now goes below or behind it, never in its place. */
+function beside(tr: Transaction): Transaction {
+  const s = tr.selection;
+  if (!(s instanceof NodeSelection) || !s.node.isAtom) return tr;
+  if (!s.node.isInline) tr.insert(s.to, tr.doc.type.schema.nodes.paragraph.create());
+  return tr.setSelection(TextSelection.create(tr.doc, s.node.isInline ? s.to : s.to + 1));
 }
 
 /** A page with headings, lists and blocks. On disk it is `page.md`. */
@@ -47,30 +55,39 @@ export function richEditor(o: EditorOptions): RichEditor {
         if (tellKey(self, e)) return true;
         typing = e.key === 'Backspace' || e.key === 'Delete';
         if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'd') {
-          view.dispatch(view.state.tr.insertText(stampText()));
+          view.dispatch(beside(view.state.tr).insertText(stampText()));
           return true;
         }
         return false;
       },
       handleTextInput(view, _from, _to, text) {
         typing = true;
-        // Typing over a selected picture or video would delete it: the words go on a line below instead.
-        const s = view.state.selection;
-        if (!(s instanceof NodeSelection) || s.node.type.name !== 'embed') return false;
-        const tr = view.state.tr.insert(s.to, editor.schema.nodes.paragraph.create(null, editor.schema.text(text)));
-        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, s.to + 1 + text.length)).scrollIntoView());
+        const tr = beside(view.state.tr);
+        if (!tr.selectionSet) return false;
+        view.dispatch(tr.insertText(text).scrollIntoView());
         return true;
       },
-      handlePaste: (_v, e, slice) => !o.readOnly && tellPaste(self, e, slice),
+      handlePaste(view, e, slice) {
+        if (o.readOnly || tellPaste(self, e, slice)) return !o.readOnly;
+        const tr = beside(view.state.tr);
+        if (!tr.selectionSet) return false;
+        view.dispatch(tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+        return true;
+      },
       handleDrop: (v, e, slice, moved) => !o.readOnly && !moved && tellDrop(self, e, v.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? v.state.doc.content.size, slice),
       handleDOMEvents: {
         click: (_v, e) => follow(e),
         auxclick: (_v, e) => (e.button === 1 ? follow(e) : false),
         blur: () => { tellChange(self, 'left'); return false; },
       },
-      transformPastedHTML: powers,
+      transformPastedHTML(html) {
+        pasted.asItIs = false;
+        return powers(html);
+      },
       clipboardTextParser(text, _c, plain) {
-        const nodes = !plain && looksLikeMarkdown(text) ? codec.parse(text.replace(/\r\n?/g, '\n')).content : Fragment.from(paragraphs(text, editor.schema));
+        const t = text.replace(/\r\n?/g, '\n'), md = !plain && looksLikeMarkdown(t);
+        pasted.asItIs = plain || md || looksLikeCode(t);
+        const nodes = md ? codec.parse(t).content : Fragment.from(paragraphs(t, editor.schema));
         const open = (n: PMNode | null) => (n?.type.name === 'paragraph' ? 1 : 0);
         return new Slice(nodes, open(nodes.firstChild), open(nodes.lastChild));
       },
@@ -80,7 +97,7 @@ export function richEditor(o: EditorOptions): RichEditor {
         if (only?.isTextblock || slice.content.firstChild?.isInline) return slice.content.textBetween(0, slice.content.size, '\n', (n) => (n.type.name === 'hardBreak' ? '\n' : (n.type.spec.renderText ? String(n.attrs.source ?? '') : '')));
         try {
           // Other programs, such as one for Python, want an indent of ordinary spaces.
-          return codec.serialize(editor.schema.topNodeType.create(null, slice.content)).trimEnd().replace(/^((?:> |[-*] |\d+\. | )*)(\u00a0+)/gm, (_m, marks: string, lead: string) => marks + ' '.repeat(lead.length));
+          return codec.serialize(editor.schema.topNodeType.create(null, slice.content)).trimEnd().replace(/^((?:> |[-*] |\d+[.)] | )*)(\u00a0+)/gm, (_m, marks: string, lead: string) => marks + ' '.repeat(lead.length));
         } catch {
           return slice.content.textBetween(0, slice.content.size, '\n\n', '\n');
         }
@@ -117,7 +134,7 @@ export function richEditor(o: EditorOptions): RichEditor {
   const insertBlocks = (nodes: PMNode[], back = 0) => {
     const tr = editor.state.tr;
     if (back) tr.delete(tr.selection.from - back, tr.selection.from);
-    else tr.deleteSelection();
+    else beside(tr).deleteSelection();
     let $p = tr.selection.$from, at: number, end: number;
     // Out of a table cell: a block does not fit there.
     for (let d = $p.depth; d > 0; d--) if ($p.node(d).type.name === 'table') $p = tr.doc.resolve($p.after(d));
@@ -152,7 +169,10 @@ export function richEditor(o: EditorOptions): RichEditor {
       let { a, b: to } = old.content.findDiffEnd(next.content as never)!;
       const overlap = from - Math.min(a, to);
       if (overlap > 0) { a += overlap; to += overlap; }
-      view.dispatch(quiet(editor.state.tr.replace(from, a, next.slice(from, to))));
+      let tr = editor.state.tr.replace(from, a, next.slice(from, to));
+      // Halves of a table do not always fit into each other, and words would be left out: then all of it is put in.
+      if (!tr.doc.eq(next)) tr = editor.state.tr.replaceWith(0, old.content.size, next.content);
+      view.dispatch(quiet(tr));
       self.freshLinks();
     },
     focus(where) {
@@ -193,17 +213,17 @@ export function richEditor(o: EditorOptions): RichEditor {
     },
     insert(text, back = 0) {
       const doc = codec.parse(text), only = doc.childCount === 1 && doc.firstChild!.type.name === 'paragraph' ? doc.firstChild! : null;
-      const { from, to } = editor.state.selection;
       if (!only) return insertBlocks(doc.content.content as PMNode[], back);
+      const tr = beside(editor.state.tr), { from, to } = tr.selection;
       // Spaces at the ends are what someone typed, though Markdown has no use for them.
       const t = editor.state.schema, lead = /^ +/.exec(text)?.[0], tail = /\S( +)$/.exec(text)?.[1];
       const parts = [...(lead ? [t.text(lead)] : []), ...only.content.content, ...(tail ? [t.text(tail)] : [])];
-      view.dispatch(editor.state.tr.replaceWith(from - back, to, parts).scrollIntoView());
+      view.dispatch(tr.replaceWith(from - back, to, parts).scrollIntoView());
     },
     insertLink(to, back = 0) {
-      const { from, to: end } = editor.state.selection, s = editor.schema, words = back ? '' : self.selection();
-      const link = s.marks.link.create({ href: o.page.address(to) });
-      const tr = editor.state.tr.replaceWith(from - back, end, s.text(words || to.title, [link]));
+      const s = editor.schema, words = back ? '' : self.selection();
+      const tr = beside(editor.state.tr), { from, to: end } = tr.selection;
+      tr.replaceWith(from - back, end, s.text(words || to.title, [s.marks.link.create({ href: o.page.address(to) })]));
       const at = from - back + (words || to.title).length;
       view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at)).setStoredMarks([]).scrollIntoView());
     },

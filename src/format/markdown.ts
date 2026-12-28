@@ -5,7 +5,8 @@ import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import markdownIt, { type MarkdownIt, type Token } from 'markdown-it';
 import { MarkdownParser, MarkdownSerializer, type ParseSpec } from 'prosemirror-markdown';
 import { readEmbed, writeEmbed, type Embed } from './embed';
-import { writeInline } from './inline';
+import { asWritten, writeInline } from './inline';
+import { readKept } from './kept';
 
 type NodeWriter = ConstructorParameters<typeof MarkdownSerializer>[0][string];
 type MarkWriter = ConstructorParameters<typeof MarkdownSerializer>[1][string];
@@ -21,6 +22,7 @@ export interface MarkdownRule {
 }
 
 const EMPTY = '<br>';
+const written = (t: Token) => ({ source: (t.meta as { source?: string } | null)?.source ?? null });
 
 const base: MarkdownRule = {
   setup(md) {
@@ -39,7 +41,7 @@ const base: MarkdownRule = {
     }, { alt: ['paragraph'] });
     // `<br>` by itself is an empty line someone made on purpose.
     md.block.ruler.before('html_block', 'scifi_empty', (state, line, _end, silent) => {
-      if (state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]).trim() !== EMPTY) return false;
+      if (!/^<br>[ \t]*$/.test(state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]))) return false;
       if (silent) return true;
       state.push('paragraph_open', 'p', 1).map = [line, line + 1];
       const inline = state.push('inline', '', 0);
@@ -52,7 +54,7 @@ const base: MarkdownRule = {
     // `[1]: https://example.org` is used while reading and would then be gone. Keep the line itself as well.
     const reference = md.block.ruler.__rules__.find((r) => r.name === 'reference')!.fn;
     md.block.ruler.at('reference', (state, line, end, silent) => {
-      const done = reference(state, line, end, silent);
+      const done = !state.src.startsWith('[^', state.bMarks[line] + state.tShift[line]) && reference(state, line, end, silent);
       if (done && !silent) {
         const t = state.push('raw_block', '', 0);
         t.content = state.getLines(line, state.line, state.blkIndent, false).replace(/\n+$/, '');
@@ -60,12 +62,38 @@ const base: MarkdownRule = {
       }
       return done;
     });
+    // A footnote that goes on after an empty line, with an indent that would make it code. Shorter ones are just words.
+    md.block.ruler.before('reference', 'scifi_note', (state, line, end, silent) => {
+      if (silent || state.sCount[line] - state.blkIndent >= 4 || !/^\[\^[^\s[\]]+\]:/.test(state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]))) return false;
+      let first = line + 1, next = line + 1;
+      while (first < end && !state.isEmpty(first)) first++;
+      for (let n = first; n < end; n++) if (!state.isEmpty(n)) { if (state.sCount[n] - state.blkIndent < 4) break; next = n + 1; }
+      if (next <= first) return false;
+      const t = state.push('raw_block', '', 0);
+      t.content = state.getLines(line, next, state.blkIndent, false);
+      t.map = [line, next];
+      state.line = next;
+      return true;
+    });
+    readKept(md);
+    // How a line break was written is remembered, and the spaces after it stay: Markdown has no use for them, people do.
+    for (const name of ['newline', 'escape']) {
+      const old = md.inline.ruler.__rules__.find((r) => r.name === name)!.fn;
+      md.inline.ruler.at(name, (state, silent) => {
+        const from = state.pos, words = state.pending, done = old(state, silent), sign = /^\\?\n/.exec(state.src.slice(from, state.pos))?.[0];
+        if (!done || silent || !sign) return done;
+        const indent = state.src.slice(from + sign.length, state.pos), source = (sign === '\n' ? / *$/.exec(words)![0] : '') + sign + indent;
+        if (source !== '\\\n') state.tokens.at(-1)!.meta = { source };
+        state.pending = indent;
+        return done;
+      });
+    }
     // `[[Title]]`, as other note apps write a link to a page.
     md.inline.ruler.before('link', 'scifi_wiki', (state, silent) => {
       const m = /^\[\[[^[\]\n]+\]\]/.exec(state.src.slice(state.pos, state.pos + 300));
       if (!m) return false;
       if (!silent) state.push('wiki', '', 0).content = m[0];
-      state.pos += m[0].length;
+      state.pos += silent ? 1 : m[0].length; // in the words of a link: see kept.ts
       return true;
     });
     // A picture inside a line stays the way it was written.
@@ -74,6 +102,27 @@ const base: MarkdownRule = {
       const from = state.pos, done = image(state, silent);
       if (done && !silent) state.tokens.at(-1)!.meta = { source: state.src.slice(from, state.pos) };
       return done;
+    });
+    // A link without words, `[](address)`, would be gone.
+    const link = md.inline.ruler.__rules__.find((r) => r.name === 'link')!.fn;
+    md.inline.ruler.at('link', (state, silent) => {
+      const from = state.pos, done = link(state, silent);
+      if (!done || silent || state.tokens.at(-2)!.type !== 'link_open') return done;
+      state.tokens.splice(-2);
+      state.tokens_meta.splice(-2);
+      state.push('raw_inline', '', 0).content = state.src.slice(from, state.pos);
+      return done;
+    });
+    // Bold inside bold is only bold. Otherwise the end of the inner one would end both.
+    md.core.ruler.after('inline', 'scifi_twice', ({ tokens }) => {
+      for (const t of tokens) {
+        const deep: Record<string, number> = {};
+        t.children = t.children?.filter(({ tag, nesting: by }) => {
+          if (!by || !/^(strong|em|s)$/.test(tag)) return true;
+          const was = deep[tag] ?? 0;
+          return Math.min(was, (deep[tag] = was + by)) === 0;
+        }) ?? null;
+      }
     });
     // An indent: see escapeText in inline.ts. Before letters that are written as numbers become letters.
     md.core.ruler.before('text_join', 'scifi_indent', ({ tokens }) => {
@@ -113,8 +162,8 @@ const base: MarkdownRule = {
     code_block: { block: 'codeBlock', noCloseToken: true },
     fence: { block: 'codeBlock', getAttrs: (t) => ({ language: t.info.trim() || null }), noCloseToken: true },
     hr: { node: 'horizontalRule' },
-    hardbreak: { node: 'hardBreak' },
-    softbreak: { node: 'hardBreak' }, // a line break someone typed stays a line break
+    hardbreak: { node: 'hardBreak', getAttrs: written },
+    softbreak: { node: 'hardBreak', getAttrs: written }, // a line break someone typed stays a line break
     embed: { node: 'embed', getAttrs: (t) => t.meta as unknown as Record<string, unknown> },
     wiki: { node: 'wiki', getAttrs: (t) => ({ source: t.content }) },
     raw_block: { node: 'rawBlock', getAttrs: (t) => ({ source: t.content }) },
@@ -127,22 +176,24 @@ const base: MarkdownRule = {
   },
   writeNodes: {
     paragraph(s, n, parent, i) {
+      const item = i === 0 && parent.type.name === 'listItem' ? parent : null, boxed = item !== null && item.attrs.checked !== null;
       if (bare(n)) {
+        // An item can begin with a picture or a list, `- - x`, instead of words.
+        if (item && !boxed && starts(item.maybeChild(1))) return s.write();
         // Blank lines at the very end are dropped, and an item with a box needs no other sign of life.
-        if (more(parent, i) && !(i === 0 && (parent.attrs.checked ?? null) !== null)) s.write(EMPTY);
-      } else words(s, n);
+        if (more(parent, i) && !boxed) s.write(EMPTY);
+      } else words(s, n, false, boxed);
       s.closeBlock(n);
     },
     text: (s, n) => s.text(n.text ?? '', true),
     blockquote: (s, n) => s.wrapBlock('> ', null, n, () => s.renderContent(n)),
-    bulletList(s, n) {
-      apart(s, n);
-      s.renderList(n, '  ', () => '- ');
+    bulletList(s, n, parent, i) {
+      const sign = apart(s, n, parent, i) ? '* ' : '- ';
+      s.renderList(n, '  ', () => sign);
     },
-    orderedList(s, n) {
-      const start = (n.attrs.start as number) ?? 1, wide = String(start + n.childCount - 1).length;
-      apart(s, n);
-      s.renderList(n, ' '.repeat(wide + 2), (i) => `${start + i}. `.padEnd(wide + 2));
+    orderedList(s, n, parent, i) {
+      const start = (n.attrs.start as number) ?? 1, wide = String(start + n.childCount - 1).length, sign = apart(s, n, parent, i) ? ') ' : '. ';
+      s.renderList(n, ' '.repeat(wide + 2), (k) => `${start + k}${sign}`.padEnd(wide + 2));
     },
     listItem(s, n) {
       if (n.attrs.checked !== null) s.write(n.attrs.checked ? '[x] ' : '[ ] ');
@@ -154,7 +205,8 @@ const base: MarkdownRule = {
       s.closeBlock(n);
     },
     codeBlock(s, n) {
-      const ticks = '`'.repeat(Math.max(2, ...[...n.textContent.matchAll(/`{3,}/g)].map((m) => m[0].length)) + 1);
+      // What stands behind the first ``` cannot have a ` in it.
+      const sign = String(n.attrs.language ?? '').includes('`') ? '~' : '`', ticks = sign.repeat(Math.max(2, ...[...n.textContent.matchAll(/`{3,}|~{3,}/g)].map((m) => (m[0][0] === sign ? m[0].length : 0))) + 1);
       s.write(ticks + (n.attrs.language ?? '') + '\n');
       s.text(n.textContent, false);
       s.write('\n'); // by itself, so in a list or a quote the last line gets its marks too
@@ -167,7 +219,7 @@ const base: MarkdownRule = {
     },
     hardBreak(s, n, parent, i) {
       if ((s as Inside).cell) return s.write(EMPTY);
-      for (let k = i + 1; k < parent.childCount; k++) if (parent.child(k).type !== n.type) return void s.write('\\\n');
+      for (let k = i + 1; k < parent.childCount; k++) if (parent.child(k).type !== n.type) return void s.write(asWritten(parent, i) ?? '\\\n');
     },
     embed(s, n) {
       s.write(writeEmbed(n.attrs as Embed));
@@ -193,19 +245,32 @@ function bare(p: PMNode) {
   return nothing;
 }
 
+/** It can stand right behind the sign of a list. `---` would be a line across, and so would three empty items. */
+function starts(n: PMNode | null): boolean {
+  const item = n?.firstChild?.type.name === 'listItem' ? n.firstChild : null;
+  return !!n && !['paragraph', 'horizontalRule'].includes(n.type.name) && (!item || !bare(item.firstChild!) || item.attrs.checked !== null || starts(item.maybeChild(1)));
+}
+
 const more = (parent: PMNode, i: number) => {
   for (let k = i + 1; k < parent.childCount; k++) if (parent.child(k).type.name !== 'paragraph' || !bare(parent.child(k))) return true;
   return false;
 };
 
-/** Right under a line of words, a list that starts with an empty item or not with 1 would be read as more words. */
-function apart(s: Writer, list: PMNode) {
+/**
+ * Right under a line of words, a list that starts with an empty item or not with 1 would be read as more words. Right
+ * under a list of the same kind it would be read as more of that list: every second one gets the other sign. And HTML goes
+ * on until an empty line.
+ */
+function apart(s: Writer, list: PMNode, parent: PMNode, i: number): boolean {
   const first = list.firstChild!, nothing = bare(first.firstChild!) && !more(first, 0) && first.attrs.checked === null;
-  if (nothing || (list.attrs.start ?? 1) !== 1) (s as Inside).flushClose(2);
+  let before = 0;
+  while (before < i && parent.child(i - before - 1).type === list.type) before++;
+  if (nothing || before || (list.attrs.start ?? 1) !== 1 || (i && parent.child(i - 1).type.name === 'rawBlock')) (s as Inside).flushClose(2);
+  return before % 2 > 0;
 }
 
 /** The words of a paragraph, a heading or a cell. */
-export function words(s: Writer, n: PMNode, oneLine = n.type.name === 'heading') {
+export function words(s: Writer, n: PMNode, oneLine = n.type.name === 'heading', boxed = false) {
   const w = s as Inside;
   s.write();
   const captured = (run: () => void) => {
@@ -220,6 +285,7 @@ export function words(s: Writer, n: PMNode, oneLine = n.type.name === 'heading')
   };
   const text = writeInline(n, {
     oneLine,
+    boxed,
     heading: n.type.name === 'heading',
     node: (x, parent, i) => captured(() => s.render(x, parent, i)),
     mark: (m, open, parent, i) => s.markString(m, open, parent, i),
@@ -308,6 +374,6 @@ export function plainToMarkdown(text: string): string {
   // Indents carry meaning in a plain page and Markdown has no way to keep them outside code.
   const longest = Math.max(2, ...[...text.matchAll(/`{3,}/g)].map((m) => m[0].length));
   if (/^[ \t]+\S/m.test(text)) return `${'`'.repeat(longest + 1)}\n${text.replace(/\n+$/, '')}\n${'`'.repeat(longest + 1)}\n`;
-  const esc = (l: string) => l.replace(/([\\`*_[\]<>~|])/g, '\\$1').replace(/^(#{1,6}\s|[-+]\s|=+$|-+$)/, '\\$1').replace(/^(\d+)([.)])(\s)/, '$1\\$2$3').replace(/^• /, '- ');
+  const esc = (l: string) => l.replace(/([\\`*_[\]<>~|$])/g, '\\$1').replace(/^(#{1,6}\s|[-+]\s|=+$|-+$)/, '\\$1').replace(/^(\d+)([.)])(\s)/, '$1\\$2$3').replace(/^• /, '- ');
   return text.trim().split(/\n{2,}/).map((p) => p.split('\n').map(esc).reduce((a, l) => (a && !(l.startsWith('- ') || a.split('\n').pop()!.startsWith('- ')) ? `${a}\\\n${l}` : a ? `${a}\n${l}` : l), '')).join('\n\n') + '\n';
 }

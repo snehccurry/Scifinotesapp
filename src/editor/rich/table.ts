@@ -3,7 +3,7 @@ import { Node, type Editor, type Extensions } from '@tiptap/core';
 import { DOMParser as PMParser, Fragment, Slice, type Node as PMNode, type Schema } from '@tiptap/pm/model';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
 import * as pt from '@tiptap/pm/tables';
-import type { Token } from 'markdown-it';
+import type { MarkdownIt, Token } from 'markdown-it';
 import { words, type MarkdownRule } from '../../format/markdown';
 
 const SIDES = ['left', 'center', 'right'];
@@ -189,9 +189,57 @@ export const tableExtensions: Extensions = [
   cell('tableCell', 'td', 'cell'),
 ];
 
+type BlockState = Parameters<Parameters<MarkdownIt['block']['ruler']['push']>[1]>[0];
 const width = (s: string) => [...s].length;
+
+/** The cells of a line. Every bar begins a new one, but with `code` not a bar between two backticks. */
+function cellsOf(line: string, code: boolean): string[] {
+  const out = [''];
+  for (const bit of line.match(code ? /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|\\\||[^]/g : /\\\||[^]/g) ?? []) if (bit === '|') out.push(''); else out[out.length - 1] += bit.replaceAll('\\|', '|');
+  if (!out[0]) out.shift();
+  return out.map((c) => c.trim());
+}
+
+/** The reader drops the cells past the last heading. Here the table gets wider instead, so no words are lost. */
+function widen(state: BlockState, from: number) {
+  const { src, bMarks, tShift, eMarks } = state, tokens = state.tokens.slice(from), columns = tokens.filter((t) => t.type === 'th_open').length;
+  const rows = tokens.filter((t) => t.type === 'tr_open').slice(1).map((t) => {
+    const line = src.slice(bMarks[t.map![0]] + tShift[t.map![0]], eMarks[t.map![0]]).trim();
+    if (!cellsOf(line, false).slice(columns).some(Boolean)) return null;
+    const cells = cellsOf(line, true);
+    while (cells.length > columns && !cells.at(-1)) cells.pop();
+    return cells;
+  });
+  if (rows.every((r) => !r)) return;
+  const wide = Math.max(columns, ...rows.map((r) => r?.length ?? 0));
+  state.tokens.length = from;
+  if ((wide - columns) * rows.length > 1e5) { // nobody's table: keep it as it is written
+    const map = tokens[0].map!;
+    Object.assign(state.push('raw_block', '', 0), { content: state.getLines(...map, state.blkIndent, false), map });
+    return;
+  }
+  let row = -1, col = 0;
+  for (const t of tokens) {
+    const mine = row > 0 ? rows[row - 1] : null;
+    if (t.type === 'tr_open') { row++; col = 0; }
+    if (t.type === 'inline') { if (mine) t.content = mine[col] ?? ''; col++; }
+    if (t.type === 'tr_close') for (; col < wide; col++) {
+      const tag = row ? 'td' : 'th', [open, words, close] = [new state.Token(`${tag}_open`, tag, 1), new state.Token('inline', '', 0), new state.Token(`${tag}_close`, tag, -1)];
+      Object.assign(words, { content: mine?.[col] ?? '', children: [], level: t.level + 2 });
+      state.tokens.push(open, words, close);
+    }
+    state.tokens.push(t);
+  }
+}
+
 export const tableMarkdown: MarkdownRule = {
   setup(md) {
+    const table = md.block.ruler.__rules__.find((r) => r.name === 'table')!.fn;
+    md.block.ruler.at('table', (state, line, end, silent) => {
+      const from = state.tokens.length, done = table(state, line, end, silent);
+      if (done && !silent) widen(state, from);
+      return done;
+    }, { alt: ['paragraph', 'reference'] });
     md.core.ruler.push('scifi_table', (state) => {
       const out: typeof state.tokens = [], T = state.Token;
       let inside = false;

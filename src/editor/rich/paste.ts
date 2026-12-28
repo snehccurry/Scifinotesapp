@@ -2,18 +2,35 @@
 // parser into the nodes it knows, in a document that is not live, and text is only read as Markdown when it is some.
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 
-const SIGNS: RegExp[] = [
-  /^#{1,6} \S/m,
+/** Signs that code does not have. */
+const SURE: RegExp[] = [
   /^(```|~~~)/m,
   /^\s*(?:[-*+]|\d+[.)]) \[[ xX]\] /m,
   /^\s*\|.*\|\s*\n\s*\|?[\s:|-]*-{2,}[\s:|-]*\|?\s*$/m,
-  /\[[^\]\n]+\]\([^)\s]+\)/,
-  /(^|\s)\*\*\S[^*\n]*\*\*(?=\W|$)/m,
   /^> \S/m,
+  /^[-*+] \S.*\n\s*[-*+] \S/m,
+  /^1[.)] \S.*\n\s*2[.)] \S/m,
+];
+/** Signs that also stand in code: a comment, `2 **x`, `run[i](x)`. */
+const PERHAPS: RegExp[] = [
+  /^#{1,6} \S/m,
+  /(?<![\w)\]])\[[^\]\n]+\]\([^)\s]+\)/,
+  /(^|\s)\*\*\S[^*\n]*\*\*(?=\W|$)/m,
   /^\s*[-*+] \S.*\n\s*[-*+] \S/m,
   /^\s*1[.)] \S.*\n\s*2[.)] \S/m,
 ];
-export const looksLikeMarkdown = (t: string) => SIGNS.some((s) => s.test(t));
+const LIST = /^\s*(?:[-*+]|\d+[.)])\s/;
+const CODE_LINE = /^(?:#!.*|#include\b.*|import [\w.]+(?: as \w+)?(?:, [\w.]+)*|from [\w.]+ import .+|(?:async )?def \w+\(.*|class \w+(?:\(.*\))?:)$/;
+
+/** Indented lines under a line that ends with a colon or an open bracket, or a line that only a program has. */
+export function looksLikeCode(t: string): boolean {
+  const lines = t.split('\n').filter((l) => l.trim()), deep = (l: string) => /^\s*/.exec(l)![0].length;
+  return lines.some((l, i) => CODE_LINE.test(l.trimEnd()) || (/[:{([]\s*(?:#.*)?$/.test(l) && !LIST.test(l) && i + 1 < lines.length && deep(lines[i + 1]) > deep(l) && !LIST.test(lines[i + 1])));
+}
+export const looksLikeMarkdown = (t: string) => SURE.some((s) => s.test(t)) || (PERHAPS.some((s) => s.test(t)) && !looksLikeCode(t));
+
+/** Whether the text that was pasted last is finished: its signs were read already, or are nothing but letters. */
+export const pasted = { asItIs: false };
 
 const HIGH: Record<string, string> = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '+': '⁺', '-': '⁻', '−': '⁻', '–': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', n: 'ⁿ', i: 'ⁱ' };
 const LOW: Record<string, string> = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉', '+': '₊', '-': '₋', '−': '₋', '–': '₋', '=': '₌', '(': '₍', ')': '₎' };

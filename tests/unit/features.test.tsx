@@ -44,6 +44,7 @@ describe('things to insert', () => {
     await app.openPage(WAVE);
     await vi.waitFor(() => { draw(); expect(editorOf(app.active.value)?.kind).toBe('rich'); });
     const ed = editorOf(app.active.value) as RichEditor, titles = () => insertGroups(ed).flatMap((g) => g.items.map((i) => i.title));
+    ed.editor.commands.setTextSelection(20); // ordinary words: a line that is a heading is not offered to become the same heading
     const all = titles();
     expect(all).toHaveLength(insertItems().length);
     for (const t of ['3D drawing', 'Ink drawing', 'Voice note', 'Heading 1', 'Table']) expect(all).toContain(t);

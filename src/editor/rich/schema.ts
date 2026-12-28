@@ -10,7 +10,7 @@ import { Code } from './code';
 import { findMarks } from './find';
 import { Indent, Tabs } from './indent';
 import { linkMarks, Wiki } from './links';
-import { Item, toggleTask, toggleTaskList } from './list';
+import { Item, toggleBullets, toggleTask, toggleTaskList } from './list';
 import { Moves } from './moves';
 import { withSigns } from './signs';
 import { inTable, leaveTable, tableExtensions, tableMarkdown } from './table';
@@ -139,6 +139,7 @@ const Keys = Extension.create<{ page: PageContext | null }>({
       // Right after signs became a style, a list or a heading, the first undo brings back what was typed.
       'Mod-z': () => this.editor.commands.undoInputRule(),
       'Mod-Alt-0': () => this.editor.commands.setParagraph(),
+      'Mod-Shift-8': () => toggleBullets(this.editor),
       'Mod-Shift-9': () => toggleTaskList(this.editor),
       Tab: () => { const b = selectedBlock(this.editor.view); b?.enter?.(); return !!b?.enter; },
       Space: () => { const b = selectedBlock(this.editor.view); b?.open?.(); return !!b?.open; },

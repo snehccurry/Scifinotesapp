@@ -158,7 +158,8 @@ describe('pages', () => {
     write(cell, ' = 2 * r * 3');
     expect(cell.text()).toContain('x = 2 \\* r \\* 3');
     const pasted = rich('');
-    pasted.editor.view.pasteText('T = 2 * pi * r, so *good*');
+    // Ctrl+V. The plain way of pasting reads no signs at all.
+    pasted.editor.view.dom.dispatchEvent(Object.assign(new Event('paste', { cancelable: true }), { clipboardData: { getData: (t: string) => (t === 'text/plain' ? 'T = 2 * pi * r, so *good*' : '') } }));
     expect(pasted.text()).toBe('T = 2 \\* pi \\* r, so *good*\n');
     // The first undo gives the signs back.
     const e = line('see *this*');

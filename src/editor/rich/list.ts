@@ -9,6 +9,12 @@ const itemAt = ($p: ResolvedPos) => {
   return null;
 };
 
+/** The list that the cursor is in, the innermost one, and whether its item has a box. */
+export function listHere(editor: Editor): { numbers: boolean; box: boolean } | null {
+  const { $from } = editor.state.selection, here = itemAt($from);
+  return here && { numbers: editor.state.doc.resolve(here.pos).parent.type.name === 'orderedList', box: here.node.attrs.checked !== null };
+}
+
 /** Ctrl+Enter: tick or untick. A line without a box gets one. */
 export function toggleTask(editor: Editor): boolean {
   const { state, view } = editor, { $from, from, to } = state.selection;
@@ -29,6 +35,12 @@ export function toggleTaskList(editor: Editor) {
   if (here && here.node.attrs.checked !== null) return editor.chain().updateAttributes('listItem', { checked: null }).run();
   if (here) return editor.chain().updateAttributes('listItem', { checked: false }).run();
   return editor.chain().toggleBulletList().updateAttributes('listItem', { checked: false }).run();
+}
+
+/** "Bullet list" on or off. On a to-do item it takes the box away and leaves the bullet. */
+export function toggleBullets(editor: Editor) {
+  const here = listHere(editor);
+  return here && !here.numbers && here.box ? editor.chain().updateAttributes('listItem', { checked: null }).run() : editor.chain().toggleBulletList().run();
 }
 
 export const Item = ListItem.extend({

@@ -2,7 +2,8 @@
 // The library's own writer adds spaces where bold or italic meets other letters ("**Note:**text"), and misses some
 // signs that mean something at the start of a line. Words are never changed here: a letter that would confuse a
 // reader is written as its number instead ("&#116;"), which every Markdown reader shows as the letter.
-import type { Mark, Node as PMNode } from '@tiptap/pm/model';
+import { Mark, type Node as PMNode } from '@tiptap/pm/model';
+import { keptAt } from './kept';
 
 /** How the marks that are pairs of signs are written, normally and right after another pair of the same sign. */
 const PAIRS: Record<string, [string, string]> = { bold: ['**', '__'], italic: ['*', '_'], strike: ['~~', '~~'] };
@@ -17,6 +18,8 @@ export interface InlineOptions {
   /** A heading or a table cell: everything stays on one line. */
   oneLine?: boolean;
   heading?: boolean;
+  /** The words come right after the box of a to-do item. */
+  boxed?: boolean;
 }
 
 const space = (c: string) => c === '' || /\s/.test(c);
@@ -44,17 +47,67 @@ export function escapeText(t: string, o: { starts?: boolean; ends?: boolean } = 
     .replace(/^[\t\u00a0]/, number);
 }
 
-interface Piece { node: PMNode | null; text: string; marks: Mark[]; i: number; blank: boolean }
+/** Stands for whatever is not words. */
+const OTHER = '\ufffc';
+/** The words of a paragraph, or of the line that begins there, as one string with a letter for each place in it. */
+const plain = (parent: PMNode, from = 0, line = false) => {
+  let s = '';
+  for (let i = from; i < parent.childCount; i++) {
+    const n = parent.child(i), ends = n.type.name === 'hardBreak';
+    if (ends && line) break;
+    s += ends ? '\n' : n.isText && !n.marks.some((m) => m.type.name === MARKS_LAST) ? n.text : OTHER.repeat(n.nodeSize);
+  }
+  return s;
+};
+
+/** A line break the way the file had it, with the indent after it, or null when it is new or no longer has words on both sides. */
+export function asWritten(parent: PMNode, i: number): string | null {
+  const source = parent.child(i).attrs.source as string | null, last = i ? parent.child(i - 1) : null;
+  if (!source || !last || last.type === parent.child(i).type || (last.isText && (last.text!.endsWith(' ') || !last.text!.trim()))) return null;
+  const next = plain(parent, i + 1, true), [sign, indent] = /^( *\\?\n)(.*)$/.exec(source)!.slice(1);
+  return !/\S/.test(next) ? null : /^[ \t]*/.exec(next)![0] === indent ? source : sign;
+}
+
+/** Where the pieces of other apps are in these words: see kept.ts. */
+function keptIn(parent: PMNode, o: InlineOptions): [number, number][] {
+  // A no-break space at the start of a line is written as `&#160;`, and a formula cannot be on lines of its own behind that.
+  const box = o.boxed ? '[ ] ' : '', words = box + plain(parent).replace(/^ *\u00a0(?=[ \u00a0]*\$\$)/gm, (x) => OTHER.repeat(x.length)), s = o.oneLine ? words.replace(/\n/g, OTHER) : words, out: [number, number][] = [];
+  if (!/[$[^]/.test(s)) return out;
+  for (let at = box.length; at < s.length; at++) {
+    const long = keptAt(s, at), text = s.slice(at, at + long), marks: (readonly Mark[])[] = [];
+    if (!long || text.includes(OTHER)) continue;
+    let ours = false; // a line break of the app itself, which only a formula on its own lines goes without
+    parent.nodesBetween(at - box.length, at - box.length + long, (n) => { if (n.isText) marks.push(n.marks); else ours ||= !n.attrs.source; });
+    if (marks.some((m) => !Mark.sameSet(m, marks[0])) || (ours && !(text.startsWith('$$') && (!at || s[at - 1] === '\n')))) continue;
+    out.push([at - box.length, at - box.length + long]);
+    at += long - 1;
+  }
+  return out;
+}
+
+interface Piece { node: PMNode | null; text: string; marks: readonly Mark[]; i: number; blank: boolean; kept?: boolean }
 interface Out { s: string; kind: 'text' | 'open' | 'close' | 'other' }
 
 export function writeInline(parent: PMNode, o: InlineOptions): string {
-  const pieces: Piece[] = [];
-  parent.forEach((node, _at, i) => {
-    if (!node.isText) return void pieces.push({ node, text: '', marks: [...node.marks], i, blank: node.type.name === 'hardBreak' });
-    const marks = [...node.marks];
-    if (marks.some((m) => m.type.name === MARKS_LAST)) return void pieces.push({ node: null, text: node.text!, marks, i, blank: false });
-    // Spaces by themselves, so bold can start after them.
-    for (const text of node.text!.match(/^\s+|\s+$|\S(?:[\s\S]*\S)?/g) ?? []) pieces.push({ node: null, text, marks, i, blank: !/\S/.test(text) });
+  const pieces: Piece[] = [], kept = keptIn(parent, o);
+  let first = 0;
+  parent.forEach((node, at, i) => {
+    while (kept[first]?.[1] <= at) first++;
+    let last = first;
+    while (kept[last]?.[0] < at + node.nodeSize) last++;
+    const mine = kept.slice(first, last);
+    if (!node.isText) {
+      if (mine.length) return void pieces.push({ ...pieces.at(-1)!, text: '\n' });
+      return void pieces.push({ node, text: '', marks: node.marks, i, blank: node.type.name === 'hardBreak' });
+    }
+    const { marks } = node, words = node.text!;
+    if (marks.some((m) => m.type.name === MARKS_LAST)) return void pieces.push({ node: null, text: words, marks, i, blank: false });
+    let done = 0;
+    for (const [from, to] of [...mine, [at + words.length, 0]]) {
+      // Spaces by themselves, so bold can start after them.
+      for (const text of words.slice(done, Math.max(done, from - at)).match(/^\s+|\s+$|\S(?:[\s\S]*\S)?/g) ?? []) pieces.push({ node: null, text, marks, i, blank: !/\S/.test(text) });
+      if (to) pieces.push({ node: null, text: words.slice(Math.max(0, from - at), done = Math.min(words.length, to - at)), marks, i, blank: false, kept: true });
+    }
   });
   // A pair of signs cannot begin or end at a space or a line break.
   const pairs = (p: Piece | undefined) => (p?.marks ?? []).filter((m) => m.type.name in PAIRS);
@@ -75,12 +128,21 @@ export function writeInline(parent: PMNode, o: InlineOptions): string {
       put(mark.type.name in PAIRS ? 'close' : 'other', mark.type.name === 'link' ? o.link(mark) : close || o.mark(mark, false, parent, i));
     }
   };
+  /** "!" right before a link would make it a picture. */
+  const noPicture = () => {
+    const last = out.at(-1);
+    if (last?.kind === 'text' && /(?:^|[^\\])(?:\\\\)*!$/.test(last.s)) last.s = last.s.replace(/!$/, '\\!');
+  };
+  let lead: Piece | null = null; // spaces at the start of a line that leave room for a sign after them
   const lasts = (m: Mark, k: number) => { let n = k; while (n < pieces.length && pieces[n].marks.some((x) => x.eq(m))) n++; return n; };
   pieces.forEach((p, k) => {
     const code = p.marks.find((m) => m.type.name === MARKS_LAST);
-    // At a space nothing new begins, and whatever has to end right after it ends before it.
-    const next = p.blank ? (pieces.slice(k).find((x) => !x.blank)?.marks ?? []) : p.marks;
-    const keep = active.findIndex((a) => ![p.marks, next].every((l) => l.some((m) => m.eq(a.mark))));
+    // At a space no pair of signs begins, and one that has to end right after it, or with a link that does, ends before it.
+    let after = k;
+    while (pieces[after]?.blank) after++;
+    const next = pieces[after]?.marks ?? [];
+    const goes = (l: readonly Mark[]) => (a: { mark: Mark }) => !l.some((m) => m.eq(a.mark));
+    const keep = active.findIndex((a, i) => goes(p.marks)(a) || (a.mark.type.name in PAIRS && active.slice(0, i + 1).some(goes(next))));
     if (keep >= 0) shut(keep, p.i);
     const want = p.marks.filter((m) => m !== code && !(p.blank && m.type.name in PAIRS));
     const rank = (m: Mark) => (RANK.includes(m.type.name) ? RANK.indexOf(m.type.name) : RANK.length);
@@ -94,20 +156,29 @@ export function writeInline(parent: PMNode, o: InlineOptions): string {
         active.push({ mark: m, close: s });
       } else {
         const s = m.type.name === 'link' ? '[' : o.mark(m, true, parent, p.i);
-        // "!" right before a link would make it a picture.
-        if (s === '[' && out.at(-1)?.kind === 'text' && /(?:^|[^\\])(?:\\\\)*!$/.test(out.at(-1)!.s)) out.at(-1)!.s = out.at(-1)!.s.replace(/!$/, '\\!');
+        if (s === '[') noPicture();
         put('other', s);
         active.push({ mark: m, close: '' });
       }
     }
-    if (p.node) return put('other', o.node(p.node, parent, p.i));
+    if (p.node) {
+      const s = o.node(p.node, parent, p.i);
+      if (/^\[(?!\[)/.test(s)) noPicture();
+      return put('other', s);
+    }
     if (code) {
       const most = Math.max(0, ...[...p.text.matchAll(/`+/g)].map((x) => x[0].length)), ticks = '`'.repeat(most + 1);
       const pad = /^`|`$|^ .*[^ ].* $/.test(p.text) ? ' ' : '';
       return put('other', ticks + pad + p.text + pad + ticks);
     }
-    const starts = !o.oneLine && (k === 0 || pieces[k - 1].node?.type.name === 'hardBreak');
-    let s = escapeText(p.text, { starts });
+    if (p.kept) return put('other', p.text);
+    const begins = !o.oneLine && (k === 0 || pieces[k - 1].node?.type.name === 'hardBreak');
+    // The ordinary spaces that the file had here were written with the line break.
+    const had = begins && k ? /[ \t]*$/.exec(asWritten(parent, p.i - 1) ?? '')![0] : '';
+    if (had) p.text = p.text.slice(had.length);
+    const starts = (begins && !had) || (k > 0 && lead === pieces[k - 1]);
+    if (had && !p.text && !had.startsWith('    ')) lead = p;
+    let s = had ? escapeText(p.text) : escapeText(p.text, { starts });
     if (o.oneLine && k === 0) s = s.replace(/^[ \t\u00a0]/, number);
     if (o.heading && pieces.slice(k + 1).every((x) => x.blank)) s = s.replace(/(^|\s)(#+)$/, '$1\\$2');
     put('text', s);
@@ -126,5 +197,15 @@ export function writeInline(parent: PMNode, o: InlineOptions): string {
     if (kind === 'close' && letter(after) && (sign(before) || low) && out[b + 1].kind === 'text') out[b + 1].s = number(after) + out[b + 1].s.slice(after.length).replace(/^_/, '\\_');
     a = b;
   }
-  return out.map((x) => x.s).join('');
+  // "$5 and 6$" is no formula here, so the reader must not see one either, nor look for the end of one further down.
+  let all = out.map((x) => x.s).join(''), at = all.length;
+  for (let a = out.length - 1; a >= 0; a--) {
+    const { s, kind } = out[a];
+    at -= s.length;
+    if (kind !== 'text' || !s.includes('$')) continue;
+    const mask = (i: number) => { all = `${all.slice(0, i)}\\${all.slice(i)}`; };
+    for (let i = s.length - 1; i >= 0; i--) if (s[i] === '$' && keptAt(all, at + i)) mask(at + i);
+    if (!o.oneLine && /^\$\$(?!\$)/.test(all.slice(at, at + 3)) && /^[ \t]*$/.test(all.slice(all.lastIndexOf('\n', at - 1) + 1, at))) mask(at);
+  }
+  return all;
 }

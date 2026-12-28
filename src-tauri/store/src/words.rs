@@ -54,6 +54,34 @@ fn number(c: &[char]) -> Option<(char, usize)> {
     ok.then_some((letter, end + 1))
 }
 
+/// Where the formula ends that begins at this `$`, or 0. Its `*` and `_` are its own: `src/format/kept.ts` has the whole rule.
+fn formula(c: &[char], at: usize, row: bool) -> usize {
+    let n = if c.get(at + 1) == Some(&'$') { 2 } else { 1 };
+    let from = at + n;
+    let gap = |i: usize| c.get(i).is_none_or(|x| x.is_whitespace());
+    if (at > 0 && c[at - 1] == '$') || c.get(from) == Some(&'$') || (n == 1 && gap(from)) {
+        return 0;
+    }
+    let mut i = from;
+    while i < c.len() {
+        if c[i] == '\\' {
+            i += 2;
+            continue;
+        }
+        if row && c[i] == '|' {
+            return 0;
+        }
+        if c[i] == '$' && (n == 1 || c.get(i + 1) == Some(&'$')) {
+            let end = i + n;
+            let words: String = c[at..end].iter().collect();
+            let no = c.get(end) == Some(&'$') || (n == 1 && (gap(i - 1) || c.get(end).is_some_and(char::is_ascii_digit)));
+            return if no || ["`", "**", "~~", "](", "<br"].iter().any(|x| words.contains(x)) { 0 } else { end };
+        }
+        i += 1;
+    }
+    0
+}
+
 impl Words {
     fn tag(&mut self, t: String) {
         if !self.tags.contains(&t) {
@@ -89,7 +117,15 @@ impl Words {
         let mut w = Words::default();
         let mut fence: Option<(char, usize)> = None;
         let mut comment = false;
-        for line in without_front(text).lines() {
+        let lines: Vec<&str> = without_front(text).lines().collect();
+        let bare = |n: usize| lines.get(n).map_or("", |l| l.trim_start_matches(|c: char| c.is_whitespace() || c == '>').trim_end());
+        let mut math = 0; // the line after a formula that has more than one
+        for (n, &line) in lines.iter().enumerate() {
+            if n < math {
+                w.text.push_str(bare(n));
+                w.text.push('\n');
+                continue;
+            }
             let body = line.trim_start();
             let mark = body.chars().next().filter(|c| matches!(c, '`' | '~'));
             let run = mark.map_or(0, |m| body.chars().take_while(|c| *c == m).count());
@@ -108,6 +144,18 @@ impl Words {
             if run >= 3 && !rest[run..].contains('`') {
                 fence = inner.map(|m| (m, run));
                 continue;
+            }
+            if rest.starts_with("$$") && !rest[2..].contains("$$") {
+                let mut end = n + 1;
+                while !bare(end).is_empty() && !lines[end].contains("$$") {
+                    end += 1;
+                }
+                if !bare(end).is_empty() {
+                    math = end + 1;
+                    w.text.push_str(rest.trim_end());
+                    w.text.push('\n');
+                    continue;
+                }
             }
             let row = rest.starts_with('|');
             if row && rest.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
@@ -171,6 +219,12 @@ impl Words {
                             i += n;
                         }
                     }
+                }
+                '$' if formula(c, i, row) > 0 => {
+                    let end = formula(c, i, row);
+                    let it: String = c[i..end].iter().collect();
+                    self.text.push_str(&if row { it.replace("\\|", "|") } else { it });
+                    i = end;
                 }
                 '<' if c[i..].starts_with(&['<', '!', '-', '-']) => {
                     *comment = true;

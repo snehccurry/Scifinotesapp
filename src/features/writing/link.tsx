@@ -49,7 +49,8 @@ export function LinkPanel({ app }: { app: App }) {
   const here = isRich(ed) ? (ed.editor.getAttributes('link').href as string | undefined) : undefined, words = ed.selection();
   const web = (href: string) => {
     if (!isRich(ed)) return ed.insert(href);
-    const { editor } = ed, c = editor.chain();
+    if (!here && !words) ed.insert(''); // a picture that was clicked stays, and the link comes below it
+    const c = ed.editor.chain();
     if (here) c.extendMarkRange('link').setMark('link', { href }).run();
     else if (words) c.setMark('link', { href }).run();
     else c.insertContent({ type: 'text', text: href.replace(/^mailto:/, ''), marks: [{ type: 'link', attrs: { href } }] }).run();
