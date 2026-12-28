@@ -110,3 +110,13 @@
 @media (prefers-contrast: more) {
   :root { --a: 1 !important; --line: #6fa3b3; --muted: #d5e8ee; }
 }
+
+/* A contrast theme brings its own few colours. Named colours stay: they are what a drawing or a section looks like. */
+@media (forced-colors: active) {
+  :root, :root[data-look], :root[data-look][data-level] {
+    --text: CanvasText; --strong: CanvasText; --muted: CanvasText; --danger: CanvasText; --warm: CanvasText; --tag-word: CanvasText;
+    --line: CanvasText; --line-strong: CanvasText;
+    --accent: Highlight; --accent-dim: CanvasText; --select: Canvas; --hover: Canvas;
+    --meter-low: Highlight; --meter-hot: CanvasText; --halo: none;
+  }
+}

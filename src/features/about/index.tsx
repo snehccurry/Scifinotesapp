@@ -27,7 +27,7 @@ function Licences({ app }: { app: App }) {
     <SplitDialog title="Licences" onClose={close} now={now} onPick={setNow} onEnter={() => {}} empty=""
       items={parts.map((x) => ({ key: x.key, title: x.name, about: x.licence, group: FROM[x.from] }))}
       foot={<>
-        <p class="hint">Made with the work of {parts.length} other projects. Thank you.</p>
+        <p class="hint">Made with {parts.length} parts from other people. Thank you.</p>
         <span class="grow" />
         {p?.home && <button type="button" class="quiet" onClick={() => void app.host.openLink(p.home).catch((e) => app.tell(app.words(e), { tone: 'bad' }))}>Open its web page</button>}
         <button type="button" class="solid" onClick={close}>Done</button>

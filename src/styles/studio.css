@@ -118,7 +118,7 @@ circle.g-hit { fill: transparent; stroke: none; }
 .p-dash { fill: none; stroke: var(--warm); stroke-width: 1.5; stroke-dasharray: 3 3; }
 .p-hand { fill: var(--strong); }
 .start3d p { color: var(--muted); text-align: center; line-height: 1.7; }
-.start3d p button { color: var(--accent); padding: 0 2px; border-radius: var(--r1); }
+.start3d p button { color: var(--accent); min-height: 24px; padding: 0 2px; border-radius: var(--r1); }
 .start3d p button:hover { text-decoration: underline; }
 
 /* --------------------------------------------------------------- the details */

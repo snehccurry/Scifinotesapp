@@ -2,7 +2,7 @@
 import { Component, type ComponentChildren } from 'preact';
 import type { App, Tab } from '../core/app';
 import type { Host } from '../core/host';
-import { Icon } from './Icon';
+import { Emblem, Icon } from './Icon';
 
 /** One line about it for the file beside the settings. */
 export const said = (e: unknown) => (e instanceof Error ? (e.stack?.includes(e.message) ? e.stack : `${e.name}: ${e.message}\n${e.stack ?? ''}`) : String(e));
@@ -55,8 +55,8 @@ export function Broken({ host, title, text, before }: { host: Host; title: strin
     location.reload();
   };
   return (
-    <div class="shell">
-      <header class="titlebar" data-tauri-drag-region><div class="grow" data-tauri-drag-region /><div class="window-buttons"><button type="button" class="is-close" aria-label="Close" onClick={() => host.close()}><Icon name="close" /></button></div></header>
+    <div class="shell is-broken">
+      <header class="titlebar" data-tauri-drag-region><div class="brand"><Emblem /><span>SCI-FI NOTES</span></div><div class="grow" data-tauri-drag-region /><div class="window-buttons"><button type="button" class="is-close" aria-label="Close" onClick={() => host.close()}><Icon name="close" /></button></div></header>
       <main class="deck"><div class="sorry is-page" role="alert"><Icon name="alert" size={28} /><h2>{title}</h2><p>{text}</p><button type="button" class="solid" autofocus onClick={() => void again()}>Try again</button></div></main>
     </div>
   );

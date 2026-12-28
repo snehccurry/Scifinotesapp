@@ -2,7 +2,7 @@
 //
 //   npm run shots                  the built interface over a drawn slide, headless: nothing opens on the screen
 //   npm run shots -- --real        the real window over a real slide, plus the check that the glass is see-through
-//   npm run shots -- --strong      as Windows shows them with a contrast theme
+//   npm run shots -- --strong      as Windows shows them with a contrast theme (--light: a light one)
 //   npm run shots -- --audit       also names of controls, contrast and sizes on each screen (tools/audit.mjs)
 //   npm run shots -- [--real] ghost,film   only the pictures whose name contains one of these
 //
@@ -125,6 +125,8 @@ const SCREENS = [
   ['shortcuts-small', 460, 560, 'glass', 72, 'light', async (p) => { await p.keyboard.press('F1'); await p.keyboard.type('ctrl'); }],
   ['settings', 900, 700, 'glass', 72, 'light', (p) => p.keyboard.press('Control+,')],
   ['shortcuts', 1160, 740, 'dark', 88, 'light', (p) => p.keyboard.press('F1')],
+  ['licences', 900, 700, 'dark', 88, 'light', (p) => run(p, 'licences')],
+  ['licences-small', 460, 560, 'glass', 72, 'light', (p) => run(p, 'licences')],
   ['menu', 1160, 740, 'glass', 72, 'light', (p) => p.locator('.row.is-section', { hasText: 'Waves' }).click({ button: 'right' })],
   ['undo', 820, 620, 'glass', 72, 'light', async (p) => { await p.locator('.row.is-page', { hasText: 'Doppler' }).focus(); await p.keyboard.press('Delete'); }],
   ['question', 820, 620, 'glass', 72, 'light', async (p) => { await p.locator('.row.is-section', { hasText: 'Waves' }).focus(); await p.keyboard.press('Delete'); }],
@@ -222,7 +224,7 @@ async function headless() {
   const slide = (dark) => `<style>body{margin:0;background:${dark ? '#0c1016' : '#fff'};color:${dark ? '#ebf0f4' : '#111418'};font:600 58px 'Segoe UI'}p{margin:60px 40px 0}small{font:300 27px 'Segoe UI';position:fixed;left:40px;bottom:34px}</style>
     <p>Waves &amp; Oscillations</p><svg width="1400" height="420"><path fill="none" stroke="#c2410c" stroke-width="9" d="M${Array.from({ length: 350 }, (_, i) => `${i * 4} ${210 + 150 * Math.exp(-i / 200) * Math.sin(i / 16)}`).join('L')}"/></svg><small>Every oscillation loses a little energy each cycle</small>`;
   for (const [name, width, height, look, opacity, behind, act] of SCREENS) {
-    const ctx = await browser.newContext({ viewport: { width, height }, ...(strong ? { forcedColors: 'active', contrast: 'more', reducedMotion: 'reduce', colorScheme: 'dark' } : {}) });
+    const ctx = await browser.newContext({ viewport: { width, height }, ...(strong ? { forcedColors: 'active', contrast: 'more', reducedMotion: 'reduce', colorScheme: process.argv.includes('--light') ? 'light' : 'dark' } : {}) });
     const p = await ctx.newPage();
     await p.addInitScript((f) => { window.sampleFiles = f; }, files);
     listen(p, name);

@@ -33,6 +33,11 @@ async function choose(page: Page, ask: () => Promise<unknown>, ...list: string[]
   await cdp.detach();
   return chooser;
 }
+/** As with a slow disk: every piece of a file takes a moment, so there is time to do something while it is copied. */
+const slowDisk = (page: Page) => page.evaluate(() => {
+  const read = Blob.prototype.arrayBuffer;
+  Blob.prototype.arrayBuffer = async function () { await new Promise((r) => setTimeout(r, 8)); return read.call(this); };
+});
 /** Paste a file the way a screenshot arrives, without touching the clipboard of this PC. */
 const paste = (page: Page, o: { file?: Buffer; type?: string; html?: string; text?: string }) => page.evaluate(({ b64, type, html, text }) => {
   const dt = new DataTransfer();
@@ -239,6 +244,7 @@ test('a video: play, find a moment, note it, trim, speed, picture and cover', as
 test('big files: progress, cancel leaves nothing, and writing goes on meanwhile', async () => {
   test.setTimeout(180_000);
   const big = disk('Long lecture.webm', await film({ seconds: 6, pad: 420 })), { page, home } = await start({ home: shelf({ [`${DIR}/Lab/page.md`]: 'Top\n' }), settings: HERE }), dir = `${DIR}/Lab`;
+  await slowDisk(page);
   await open(page, 'Lab');
   await words(page).click();
   await page.keyboard.press('Control+End');
@@ -280,6 +286,7 @@ test('a copy goes on when its page is closed, and ends quietly when its page goe
   test.setTimeout(120_000);
   const big = disk('Long.webm', await film({ seconds: 6, pad: 260 })), { page, home } = await start({ home: shelf({ [`${DIR}/Lab/page.md`]: 'Top\n', [`${DIR}/Other/page.md`]: 'Other\n' }), settings: HERE });
   const away = page.locator('.arriving-away .arriving');
+  await slowDisk(page);
   await open(page, 'Lab');
   await words(page).click();
   await choose(page, () => page.keyboard.press('Control+Shift+m'), big);
@@ -560,6 +567,7 @@ test('a picture of a window: one picture, then the stream ends, and the crop ope
 test('closing while a file is on its way asks, and stopping it leaves nothing', async () => {
   test.setTimeout(120_000);
   const big = disk('Long.webm', await film({ seconds: 6, pad: 420 })), run = await start({ home: shelf({ [`${DIR}/Lab/page.md`]: 'Top\n' }), settings: HERE }), { page, home } = run;
+  await slowDisk(page);
   await open(page, 'Lab');
   await words(page).click();
   await choose(page, () => page.keyboard.press('Control+Shift+m'), big);

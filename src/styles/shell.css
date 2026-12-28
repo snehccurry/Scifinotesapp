@@ -203,6 +203,7 @@
 .dialog-body { max-height: calc(100vh - 24px); overflow-y: auto; padding: 0 var(--s5) var(--s5); }
 .is-bare .dialog-body { padding: 0; overflow: hidden; }
 .dialog-body > header { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 1; margin: 0 calc(var(--s5) * -1) var(--s2); padding: var(--s3) var(--s3) var(--s2) var(--s5); background: rgb(var(--raise)); }
+.dialog :is(h2, p) { overflow-wrap: anywhere; }
 .dialog h2 { font: 400 19px/1.3 var(--font-title); color: var(--strong); outline: 0; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s5); }
 
