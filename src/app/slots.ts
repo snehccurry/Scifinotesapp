@@ -11,6 +11,8 @@ type Menu = { order: number; items: (app: App, node: Ref) => MenuItem[] };
 export const slots = {
   /** Drawn while `app.panel` has this name. Use `Dialog` for a panel, or fill the window for a studio. */
   panels: new Map<string, ComponentType<{ app: App }>>(),
+  /** The panels that fill the window under the title bar. */
+  whole: new Set<string>(),
   /** Small controls at the right of the line under a page's title, in this order. */
   pageTools: [] as View[],
   /** Bars between the tabs and the page. They stay while the page scrolls. */
@@ -29,8 +31,10 @@ export const slots = {
   appMenu: [] as { command: string; order: number }[],
 };
 
-export function addPanel(name: string, view: ComponentType<{ app: App }>) {
+/** `whole`: it fills the window under the title bar, like the 3D studio. What is behind it can't be reached or seen. */
+export function addPanel(name: string, view: ComponentType<{ app: App }>, o: { whole?: boolean } = {}) {
   slots.panels.set(name, view);
+  if (o.whole) slots.whole.add(name);
 }
 const add = <T extends { order: number }>(list: T[], x: T) => {
   list.push(x);

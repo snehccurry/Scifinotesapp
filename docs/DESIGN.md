@@ -70,8 +70,8 @@ index.html, src/                      the interface
     Picker, SplitDialog, Preview, Float   shared: type and pick, list with a view, a page to look at, a floating bar
     drag.ts                           dragging notebooks, sections and pages
   features/index.ts                   the list of installed features, one folder each: writing, search, organize,
-                                      history, templates, media, exchange (import and export), rescue
-  styles/                             tokens.css, base.css, shell.css, editor.css, media.css
+                                      history, templates, media, studio3d, exchange (import and export), rescue
+  styles/                             tokens.css, base.css, shell.css, editor.css, media.css, studio.css
   dev/sample.ts                       made-up notes for development and pictures
 src-tauri/
   src/                                commands.rs, exchange.rs, media.rs, permissions.rs, system.rs, windows.rs,
@@ -150,7 +150,31 @@ GitHub-style Markdown, readable anywhere. Blocks are one ordinary line, with the
 - **Links between pages**: `[Wave equation](../Wave%20equation/page.md#p=<id>)`. The path makes it work in other apps; the id makes it survive renames. To follow one: the id, else the path, else the only page with that title. When a page is next saved its paths are written fresh. Never rewrite another page just because its link target moved.
 - `[[Wave equation]]`, as other apps write it, is followed by title and kept as it is. Plain pages use this form, because a long address would be ugly in a text file.
 - **Moments in a video or sound**: `[0:42](files/lecture%204.mp4#t=42)`, which other players understand too. `core/links.ts` has `momentIn` and `momentLink`. A page may keep notes about a file that is not shown on it.
-- **Facts about pictures and players** are in the comment, and only when they differ from normal: `width` (percent of the page, 10 to 100), `align` (`center`, `right`), `crop` (`[left, top, width, height]` in percent of the whole picture), `ink`; `start`, `end` (seconds), `speed` (0.25 to 3), `poster` (a picture in `files/`). Values that make no sense are ignored, never an error. **No file is ever changed for any of them.** `filesOf(embed)` names every file a block needs and `withFiles` gives them other names: when a slice adds a fact that names a file, add it there, and copying between pages works by itself.
+- **Facts about pictures and players** are in the comment, and only when they differ from normal: `width` (percent of the page, 10 to 100), `align` (`center`, `right`), `crop` (`[left, top, width, height]` in percent of the whole picture), `ink`; `start`, `end` (seconds), `speed` (0.25 to 3), `poster` (a picture in `files/`). For a 3D drawing: `file` (the drawing itself; `src` is its picture), and `width` and `align` as above. Values that make no sense are ignored, never an error. **No file is ever changed for any of them.** `filesOf(embed)` names every file a block needs and `withFiles` gives them other names: when a slice adds a fact that names a file, add it there, and copying between pages works by itself.
+
+### 3D drawings
+
+`<Name>.scene.json` is the drawing and `<Name>.scene.png` its picture. The picture is only for looking at and is made again when it is missing. The drawing is made to be read by people too: one thing is one line, lengths are centimetres, turns are degrees, and Y is up.
+
+```
+{
+  "v": 1,
+  "unit": "cm",
+  "light": { "mood": "studio", "angle": 40, "height": 52, "power": 1, "shadows": true },
+  "things": [
+    { "id": "t1", "name": "Box", "kind": "box", "at": [0, 1, 0], "size": [2, 2, 2], "color": "cyan" },
+    { "id": "t2", "name": "Label", "kind": "label", "at": [0, 3, 0], "text": "Weight", "size": 0.4, "tip": [0, 2, 0], "on": "t1" }
+  ]
+}
+```
+
+- `kind` is a solid (`box` `ball` `cylinder` `cone` `pyramid` `wedge` `ring` `arrow` `spring`), a `line`, a `sketch` (an outline and how far it is pulled), a `spun` (a line and that it is turned round), a `label`, a `lamp`, a `model` or a `group`. The exact fields are the types in `studio3d/model.ts`. Solids keep the outline or line they were made from, so they can always be changed.
+- `at` is the middle of a solid. `turn` is around X, Y and Z, applied in the order Y, X, Z.
+- `camera` is where someone looked from last, `cover` the fixed view for the picture, `views` the kept ones.
+- A colour is one of the app's names (`cyan`, `rose` ...) or `#rrggbb`.
+- A `model` names a file in the same page's `files/`. Its triangles are never in the drawing.
+- Facts and things this version does not know are kept and written back. A drawing with a higher `v` is only shown. A damaged file is never opened half and never written over.
+- **Endings of two words** (`.scene.json`, `.scene.png`, `.ink.json`, `.ink.svg`) count as one ending, in `names.rs` and `names.ts`: a copy is `Rocket (2).scene.json`.
 
 ### From the first app
 
@@ -168,7 +192,7 @@ To add a storage method: `types.ts` → `store/` with a Rust test → `commands.
 
 Files are shown with `storage.fileUrl(page, name)`. In the app that is `http://media.localhost/<notebook>/<section>/<page>/files/<name>`: read-only, one page's `files/`, known types only, with byte ranges so video can seek, and allowed on a canvas so a frame can be captured. A refused file gives no reason, not even a status. After replacing a file under the same name, add `?v=<number>` to see the new one.
 
-**Export** never gives the page a path. `host.pickExport(kind, name)` lets Rust show Windows' dialog and gives back a handle (`Export`): `copy` a page, section or notebook with its files, or write a web page bit by bit (`text`, `picture` as data, `attach` for video and sound, `finish`), or print the window to a PDF (`pdf`). A file gets its name when it is complete; `cancel` leaves nothing behind. The document itself is drawn by `features/exchange/render.ts` from the same nodes as the editor. For the PDF it is put into `#print`, the only thing the print style shows.
+**Export** never gives the page a path. `host.pickExport(kind, name)` lets Rust show Windows' dialog and gives back a handle (`Export`): `copy` a page, section or notebook with its files, or write a web page bit by bit (`text`, `picture` as data, `attach` for video and sound, `finish`), or write a file made in the window (`bytes`, for the kinds `png`, `glb` and `stl`), or print the window to a PDF (`pdf`). A file gets its name when it is complete; `cancel` leaves nothing behind. The document itself is drawn by `features/exchange/render.ts` from the same nodes as the editor. For the PDF it is put into `#print`, the only thing the print style shows.
 
 **Import** gets files from the browser's own picker or a drop, never paths. `plan.ts` decides what becomes what before anything is written, and each page is complete before the next one starts.
 
@@ -188,6 +212,7 @@ Everything pasted, dropped, imported or found in the notes folder is untrusted.
 - **Exports and imports.** A web page that is exported has its own policy without scripts. Reserved names, `..` and links that lead elsewhere are refused in imports like everywhere else.
 - **Pasted HTML** is only ever read by ProseMirror's parser into the known nodes, in a document that is not live. Never use `innerHTML` with anything from a page. SVG is only shown through `<img>`.
 - **File types** are a fixed list in `store/src/kinds.rs`. Parsers for models and drawings must limit sizes and counts, and fail with a message.
+- **3D models** (`studio3d/models.ts`) are looked over before three.js sees them: at most 64 MB, 500,000 triangles, 5,000 parts, and pictures of 8,192 pixels a side. A model that asks for other files, is packed (Draco, meshopt, Basis), contains itself or is cut off is refused with a reason. The loader has a loading manager that refuses every address. Only surfaces, colours and pictures are taken; scripts, cameras, lights and movement are left behind.
 - **Windows**: no navigation away, no new browser windows, and only the permissions in `capabilities/default.json`.
 - **Microphone** (`src-tauri/src/permissions.rs`): every request is refused, except one for the microphone within 20 seconds after someone pressed Record (`host.allowMicrophone`). The yes counts once and is not remembered by the browser engine. The red light with Stop stays in every page of that window for as long as the microphone is on.
 - **Pictures of the screen** only through the browser engine's own list (`getDisplayMedia`): the person picks a window or screen, one picture is taken, and the stream ends. There is no code of ours that can look at the screen, so nothing can be captured by surprise.
@@ -208,7 +233,7 @@ An instrument you see through: ink-blue or smoke, hairlines, small corners, one 
 | Words | `--text` `--strong` `--muted` |
 | Neon | `--accent` `--accent-dim` `--meter-low` `--meter-hot` |
 | States | `--select` `--hover` `--danger` `--warm` (needs attention, never decoration) |
-| Named colours | `--c-cyan` `--c-violet` `--c-rose` `--c-amber` `--c-lime` `--c-sky`: section tags, ink and 3D swatches |
+| Named colours | `--c-cyan` `--c-violet` `--c-rose` `--c-amber` `--c-lime` `--c-sky` `--c-white` `--c-grey` `--c-ink`: section tags (the first six), ink and 3D swatches |
 | Type | `--font` `--font-title` (light, for titles) `--font-mono`; `--text-size` is the person's; `--t-xs` to `--t-lg` for the window |
 | Space | `--s1` 4 to `--s7` 48 |
 | Corners | `--r1` 3, `--r2` 5, `--r3` 8 |
@@ -257,11 +282,12 @@ An instrument you see through: ink-blue or smoke, hairlines, small corners, one 
 | Space or K, Left, Right, J, L, `,` `.`, Home, End (in a player) | Play; 5 seconds, 10 seconds, one frame, start, end | done |
 | M, N, C, F (in a player) | Sound off, note this moment, save it as a picture, whole screen | done |
 | Arrows, + -, 0, F (full view) | Next picture, zoom, fit, whole screen | done |
-| Ctrl+Shift+D | New 3D drawing | 3 |
+| Ctrl+Shift+D | New 3D drawing | done |
+| Letters, numbers, arrows (in the 3D studio) | The list is in `studio3d/keys.ts`, in the studio's help (`?`) and in the shortcuts sheet | done |
 | Ctrl+Shift+I | New ink drawing | 4 |
 | Ctrl+Shift+Delete, Ctrl+Shift+B | Trash, back up now | 4 |
 
-Studios (3D and ink) take single letters while they are open and must show them in the shortcuts sheet as `shown` commands.
+Studios (3D and ink) take single letters while they are open and must show them in the shortcuts sheet as `shown` commands. Give those commands `scope: '<panel>'`: keys are only compared within one scope, so the studio's Ctrl+D and the page's do not collide. While a whole panel is open, only the keys for the look of the window (group Look) and for playing a sound go to the app; all others belong to the studio.
 
 ## 9. Adding a block or a feature
 
@@ -269,11 +295,14 @@ A feature is a folder in `src/features/<name>/` with `index.ts` exporting `insta
 
 - `registerBlock({ type, name, create(ctx) })`: draws embeds of one type. `ctx.get()`, `ctx.set(change)`, `ctx.remove()`, `ctx.select()`, `ctx.pos()`, `ctx.editor`, `ctx.editable`, `ctx.page.ref()`, `ctx.page.fileUrl(name)`, `ctx.page.storage`. The view may give `enter()` (Tab on the selected block: go to its controls) and `open()` (Space). Put `data-hold` on anything inside that is dragged itself.
 - `addFiles(tab, sources, { at?, more? })` from `features/media/add.ts`: copy files into a page with progress and cancel and put a block for each. It asks on a plain page, finds its place again after typing, renames and moves, and works when the tab is closed. `putOn(page, blocks)` puts blocks for files that are there already.
+- `barFor` in `features/media/bar.tsx`: the bar over a selected block of another type (its name, how it is opened, what its caption is called). Size, side, full view, copy and remove come with it.
+- `carriers` and `takers` in `features/media/add.ts`. A carrier says which other files a file needs (a drawing needs its models) and hears their new names after a copy. A taker gets dropped and pasted files first and may keep them (a dropped `.glb` starts a drawing).
+- `drawn` in `features/media/files.tsx`: a kind of drawing with a file, a picture and its parts, shown as one line in the list of files.
 - `pictureLayers` in `features/media/picture.tsx`: draw over a picture, such as ink. Gets the crop; the layer must fill the same box. Call `refresh(name)` after replacing a file.
 - `registerRichPart({ extensions, markdown })`: new editor nodes **with** their Markdown reader and writer, and a round-trip test.
 - `registerInsert({ id, title, words, icon, order, run(ctx) })`: a line in the insert menu (`/`, and the plus on every page). `ctx` has `app`, `tab`, `editor`, `page` and `embed({ type, src, alt, data })`. Words have an `order` of 0 to 99, media from 100. On a plain page the app asks first and `run` gets the new page.
 - `ensureRich(tab)`: the page's ref when it can hold pictures and drawings, after asking to turn a plain page into one. Null when the answer was no. Use the ref it gives back: the old one is gone.
-- `registerCommands(...)`, `addPanel(name, Component)` (opens when `app.panel.value = name`), `slots.appMenu`, `slots.palette`.
+- `registerCommands(...)`, `addPanel(name, Component, { whole? })` (opens when `app.panel.value = name`), `slots.appMenu`, `slots.palette`. A `whole` panel fills the window under the title bar, for a studio: the page behind it is not drawn and cannot be reached. It is not a dialog, so menus, messages and questions work over it. Let `app.beforeClose` save what is open.
 - A panel is a modal dialog: menus and messages outside it cannot be reached while it is open. Put buttons and answers inside the panel.
 - `addPageTool`, `addPageBar` (above the page, stays while it scrolls), `addPageFoot` (below the words), `addOverlay` (floats over the window), `addNodeMenu` (menus of notebooks, sections and pages), `addNewMenu`.
 - `addEditorHooks({ key, change, follow, paste, drop })`: typing, the cursor, clicked links and what comes in, the same for both editors.
@@ -284,6 +313,8 @@ A feature is a folder in `src/features/<name>/` with `index.ts` exporting `insta
 **Take the focus at once.** Whatever opens a panel, field or page moves the focus in `useLayoutEffect` or directly in the key handler, never in `useEffect`, a timer or TipTap's `focus` command. Otherwise the keys someone types right after a shortcut land in the page behind it and change a note. `keys typed right after a shortcut go where they should` tests this in the real window.
 
 **Look at the real window.** Pictures of the page alone missed three bugs that `npm run shots -- --real` showed: white behind the glass, keys lost to the page, and a page shown for a moment without its words.
+
+**Two things the real window showed in slice 3.** `main.tsx` stops browser keys such as Ctrl+G and Ctrl+P on the window. A studio must listen for keys on `document`, which comes before that, or its own Ctrl+G never arrives. And `useSignalEffect` runs after the next paint: use `effect()` inside `useLayoutEffect` when something on the screen is measured from what the effect does.
 
 Heavy parts (three.js, loaders, highlighters) are loaded with `import()` when first used, so the window opens fast.
 
@@ -304,10 +335,32 @@ One importer for paste, drop and pick, with progress and cancel. Pictures: width
 - Left out on purpose: changing the size of a file or converting it, recording the screen as a video, and words under a video (subtitles).
 - The player's pictures come from a real window with small made-up files only (VP8 and Opus). MP4 and others were not tried with a real recording.
 
-### Slice 3: 3D drawings
-The studio: strokes in space on a movable plane, solid shapes, extrude or turn a sketch into a solid, move, rotate, scale, snap, duplicate, group, colours and materials, lights, undo and redo, orbit, pan, zoom, saved views, labels, import `.glb` `.obj` `.stl`, export `.glb` `.stl` and a picture. Mouse, touch, pen and keyboard. In the page it is its picture until clicked; at most one live 3D context at a time, freed on leaving.
-- Contract it adds: block type `scene`; `<Name>.scene.json` (`{ "v": 1, ... }`, readable, units in centimetres) and `<Name>.scene.png`, both written with `writeFile(..., replace: true)`, the drawing first. Imported models are their own files in `files/`, named from the scene, never inside its JSON.
-- Files: `features/studio3d` only. The document model has no three.js in it, so it can be tested without a screen.
+### Slice 3: 3D drawings (done)
+A studio that fills the window. Four ways to begin: place a shape, pull a sketch up, spin a line, draw in the air; and four examples made by code. Move, turn and size with handles, numbers or arrow keys; steps and lining up; copies, groups, lock and hide; colours, five materials, light with four moods, lamps; labels that point at things; kept views; `.glb`, `.obj` and `.stl` in, `.glb`, `.stl` and a picture out. In the page a drawing is its picture. "Look around" turns it right there.
+
+`features/studio3d`, from the inside out. The first group has no three.js in it and is tested without a screen:
+
+| Files | What |
+| --- | --- |
+| `maths.ts`, `camera.ts` | Sums: turns, sheets, outlines, snapping, lining up; the camera as five numbers |
+| `model.ts` | The drawing as plain data. Every change gives a new drawing that shares the rest, so Undo is a list of drawings |
+| `undo.ts`, `file.ts`, `examples.ts` | Steps back and forward; reading and writing; the four examples |
+| `state.ts` | `Studio`: the open drawing, what is selected, the tool in the hand |
+| `hands.ts` | What each movement of the mouse, a finger, a pen or a key does |
+| `solids.ts`, `objects.ts`, `stage.ts` | Data to triangles, triangles to three.js objects, and the one 3D picture |
+| `models.ts`, `export.ts`, `kit.ts` | Models in and out; colours and models for the stage |
+| `drawing.ts`, `copies.ts` | Files on the page: saving by itself, conflicts, the picture; models that go along with a copy |
+| `studio.tsx`, `gizmo.tsx`, `panel.tsx`, `start.tsx`, `live.tsx`, `block.tsx` | What is seen |
+
+- **One 3D picture at a time.** `Stage.open` closes the one before. `close` frees the graphics card at once (`forceContextLoss`), because a browser engine only allows a few and frees them late. It draws only when something changed.
+- **A new drawing is nothing until there is something in it.** Then its file, its picture and the line on the page are written. The drawing is saved 0.9 seconds after the last change, its picture a little later and when it is closed. If it is empty again when closed, it is taken back into the trash.
+- **Changed somewhere else meanwhile**: nothing is written over. What was drawn here is kept as a second drawing next to it. A page that is gone gets a new one for the drawing.
+- **The hand never surprises.** Beside things a drag looks around. The view turns around what is selected or under the pointer. Coming nearer goes to what is under the pointer, and never past it. New things stand on what is below the pointer. Half a centimetre is the step, Alt lets go of it. A line that is nearly a circle or a rectangle becomes one, and one Undo brings the hand-drawn line back.
+- **Everything is a step**: placing, moving, colours, light, names, kept views. What is only looked at is not.
+- three.js, the loaders and the exporter are loaded with `import()` when first used. Import types only (`import type`) from `stage.ts`, `solids.ts`, `objects.ts`, `models.ts`, `export.ts` and `studio.tsx` in anything that is loaded at the start.
+- A drawing in an exported web page or PDF is its picture. An exported folder has the drawing itself too.
+- Lengths: three.js, `.glb` and other programs use metres, `.stl` files are taken and written as millimetres with Z up, `.obj` as it is with one unit as a centimetre. A model of a very different size is made to fit, and the studio says so.
+- Left out on purpose: cutting one solid out of another (it cannot be made reliable for every pair of shapes, and a wrong solid is worse than none); movement and animation; pictures on surfaces, except those a model brings; bending single points of a solid; packed models (Draco, meshopt), because their decoders are big programs of their own; the `.mtl` colours of `.obj` files, which are in a second file.
 
 ### Slice 4: ink, and the whole app
 Ink: pen and highlighter with pressure, eraser, shapes, lasso, on a blank canvas in a page and on top of pictures (`data.ink`). Then: trash with restore, backup and restore, first run with a sample notebook, several windows polished, accessibility and contrast check of everything, scroll and cursor remembered, one running copy, packaging, README and pictures.

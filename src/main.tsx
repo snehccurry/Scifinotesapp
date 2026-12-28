@@ -2,6 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { render } from 'preact';
 import { Shell } from './app/Shell';
+import { slots } from './app/slots';
 import { App } from './core/app';
 import { registerAppCommands } from './core/app-commands';
 import { handleKey, pressed } from './core/commands';
@@ -16,6 +17,7 @@ import './styles/base.css';
 import './styles/shell.css';
 import './styles/editor.css';
 import './styles/media.css';
+import './styles/studio.css';
 
 async function boot() {
   const real = isTauri();
@@ -37,7 +39,9 @@ async function boot() {
 
   addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]') && !['ctrl+k', 'ctrl+p'].includes(pressed(e))) return;
-    handleKey(e);
+    // Over a studio only the window itself listens, and a video that plays on behind it.
+    const whole = app.panel.value !== null && slots.whole.has(app.panel.value);
+    handleKey(e, whole ? (c) => c.group === 'Look' || c.id === 'media.play' : undefined);
   }, true);
   // Browser keys that would reload, print, search or open tools instead of doing something with notes.
   const blocked = /^(f3|f5|f7|ctrl\+(r|f5|p|g|j|u|h|o|f|shift\+(r|i|c|j|s)))$/;

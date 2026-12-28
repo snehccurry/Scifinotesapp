@@ -21,7 +21,8 @@ const fromCommand = (id: string, icon?: IconName): MenuItem[] => {
   return c ? [{ label: c.title, icon, keys: c.keys?.[0], off: c.when ? !c.when() : false, run: () => run(id) }] : [];
 };
 
-export function Titlebar({ app }: { app: App }) {
+/** `whole`: something fills the window, so only what belongs to the window itself is here. */
+export function Titlebar({ app, whole }: { app: App; whole?: boolean }) {
   const w = width.value, s = app.settings.value, page = app.host.page !== null;
   const glass = s.look === 'glass';
   const more = (e: MouseEvent) => showMenu(e.currentTarget as HTMLElement, 'More', [
@@ -34,7 +35,7 @@ export function Titlebar({ app }: { app: App }) {
   ]);
   return (
     <header class="titlebar" data-tauri-drag-region>
-      {!page && <Tool id="window.sidebar" icon="sidebar" on={app.narrow.value ? app.drawer.value : s.sidebar} />}
+      {!page && !whole && <Tool id="window.sidebar" icon="sidebar" on={app.narrow.value ? app.drawer.value : s.sidebar} />}
       {(w >= 620 || page) && (
         <div class="brand" data-tauri-drag-region>
           <Emblem />
@@ -42,13 +43,13 @@ export function Titlebar({ app }: { app: App }) {
         </div>
       )}
       <div class="grow" data-tauri-drag-region />
-      {!page && w >= 1000 ? (
+      {whole ? null : !page && w >= 1000 ? (
         <button type="button" class="jump" onClick={() => run('app.palette')}><Icon name="search" /><span>Search</span><kbd>Ctrl+K</kbd></button>
       ) : w >= 480 && !page ? <Tool id="app.palette" icon="search" /> : null}
       <OpacityMeter app={app} bars={w >= 760 ? 24 : w >= 420 ? 12 : 8} />
       <Tool id="look.pin" icon="pin" on={s.pinned} label={s.pinned ? 'Pinned on top' : 'Pin on top'} text={w >= 1160 ? (s.pinned ? 'Pinned' : 'Pin on top') : undefined} />
       <Tool id="look.toggle" icon={glass ? 'glass' : 'dark'} label={glass ? 'Glass look. Switch to Dark' : 'Dark look. Switch to Glass'} text={w >= 1160 ? (glass ? 'Glass' : 'Dark') : undefined} />
-      <button type="button" class="tool" aria-label="More" aria-haspopup="menu" title="More" onClick={more}><Icon name="more" /></button>
+      {!whole && <button type="button" class="tool" aria-label="More" aria-haspopup="menu" title="More" onClick={more}><Icon name="more" /></button>}
       <div class="window-buttons">
         <button type="button" aria-label="Minimize" onClick={() => app.host.minimize()}><Icon name="minimize" /></button>
         {w >= 440 && <button type="button" aria-label="Maximize" onClick={() => app.host.toggleMaximize()}><Icon name="maximize" /></button>}

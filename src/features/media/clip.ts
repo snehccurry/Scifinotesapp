@@ -9,6 +9,7 @@ export interface Clip {
   media: { file: File; name: string }[];
   /** Files that a page cannot show. */
   other: string[];
+  rest: File[];
   /** The page these blocks were copied from. */
   page: Ref | null;
   html: string;
@@ -30,7 +31,7 @@ function filesIn(dt: DataTransfer): File[] {
 
 export function sort(dt: DataTransfer, pasted: boolean): Clip {
   const files = filesIn(dt), html = dt.getData('text/html'), text = dt.getData('text/plain').trim();
-  const out: Clip = { media: [], other: [], page: null, html, lost: 0 };
+  const out: Clip = { media: [], other: [], rest: [], page: null, html, lost: 0 };
   const doc = html ? inert(html) : null;
   out.page = doc?.querySelector('[data-scifi-embed][data-scifi-page]')?.getAttribute('data-scifi-page') ?? null;
   if (out.page) return out;
@@ -38,7 +39,7 @@ export function sort(dt: DataTransfer, pasted: boolean): Clip {
   const said = (doc?.body.textContent ?? '').trim() || (text && !/^\S+$/.test(text) ? text : '');
   if (files.length && !(pasted && doc && said)) {
     for (const f of files) {
-      if (!isMedia(f.name)) out.other.push(f.name);
+      if (!isMedia(f.name)) { out.other.push(f.name); out.rest.push(f); }
       else out.media.push({ file: f, name: pasted && /^image\.\w+$/i.test(f.name) ? f.name.replace(/^image/i, stamped('Picture')) : f.name });
     }
   }

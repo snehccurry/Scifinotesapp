@@ -1,6 +1,7 @@
 //! Exports. The person picks the place in Windows' own dialog; the interface only ever gets a token for it, so
 //! nothing on a page can name another place on the PC.
 
+use crate::commands::{head, raw};
 use crate::{system, App};
 use scifi_store::export::Writer;
 use scifi_store::names::{clean_name, free_name, last_of};
@@ -8,6 +9,7 @@ use scifi_store::{files, Result, StoreError};
 use std::path::{Path, PathBuf};
 use std::sync::MutexGuard;
 use std::time::Duration;
+use tauri::ipc::Request;
 use tauri::{State, WebviewWindow};
 
 type S<'a> = State<'a, App>;
@@ -41,12 +43,15 @@ impl App {
     }
 }
 
-/// `what` is `folder`, `html` or `pdf`. Nothing when the person closed the dialog.
+/// `what` is `folder`, `html`, `pdf`, `png`, `glb` or `stl`. Nothing when the person closed the dialog.
 #[tauri::command(async)]
 pub fn export_pick(window: WebviewWindow, s: S, what: &str, name: &str) -> Option<Picked> {
     let kind = match what {
         "html" => Some(("Web page", "html")),
         "pdf" => Some(("PDF", "pdf")),
+        "png" => Some(("Picture", "png")),
+        "glb" => Some(("3D model", "glb")),
+        "stl" => Some(("Model for 3D printing", "stl")),
         _ => None,
     };
     let name = clean_name(name);
@@ -105,6 +110,18 @@ pub fn export_picture(s: S, token: &str, page: &str, name: &str) -> Result<()> {
 #[tauri::command(async)]
 pub fn export_attach(s: S, token: &str, page: &str, name: &str) -> Result<String> {
     s.job(token, |j| writer(j)?.attach(&s.reader, page, name))
+}
+/// The whole file at once, such as a picture or a 3D model that the interface made.
+#[tauri::command(async)]
+pub fn export_bytes(s: S, request: Request<'_>) -> Result<()> {
+    let token = head(&request, "x-token")?;
+    s.job(&token, |j| {
+        let mut w = Writer::new(&j.target)?;
+        w.bytes(raw(&request)?)?;
+        w.finish()?;
+        j.made = Some(j.target.clone());
+        Ok(())
+    })
 }
 #[tauri::command(async)]
 pub fn export_finish(s: S, token: &str) -> Result<()> {

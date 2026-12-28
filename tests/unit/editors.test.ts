@@ -163,7 +163,8 @@ describe('what opens while typing', () => {
     expect(trigger('see /head', 'rich')).toEqual({ mark: '/', typed: 'head', back: 5 });
     expect(trigger('x [[Wave e', 'plain')).toEqual({ mark: '[[', typed: 'Wave e', back: 8 });
     expect(trigger('(#exam/20', 'plain')).toEqual({ mark: '#', typed: 'exam/20', back: 8 });
-    for (const t of ['and/or', '5 / 2', '1 /2', 'a#b', '#1', '# ', '[x', 'a]] [b', 'https://a']) expect(trigger(t, 'rich')).toBeNull();
+    expect(trigger('/3d', 'rich')).toEqual({ mark: '/', typed: '3d', back: 3 });
+    for (const t of ['and/or', '5 / 2', '1 /2', '1 /250', 'a#b', '#1', '# ', '[x', 'a]] [b', 'https://a']) expect(trigger(t, 'rich')).toBeNull();
     expect(trigger('/', 'plain')).toBeNull();
   });
   it('the best match is first', () => {

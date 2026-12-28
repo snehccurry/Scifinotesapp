@@ -177,13 +177,13 @@ pub fn files(s: S, page: &str) -> Result<Vec<FileInfo>> {
 }
 
 // File contents travel as raw bytes, with the names beside them in (escaped) headers.
-fn raw<'a>(r: &'a Request<'_>) -> Result<&'a [u8]> {
+pub fn raw<'a>(r: &'a Request<'_>) -> Result<&'a [u8]> {
     match r.body() {
         InvokeBody::Raw(b) => Ok(b),
         _ => Err(StoreError::bad("Expected the bytes of a file.")),
     }
 }
-fn head(r: &Request<'_>, name: &str) -> Result<String> {
+pub fn head(r: &Request<'_>, name: &str) -> Result<String> {
     let v = r.headers().get(name).and_then(|v| v.to_str().ok()).and_then(crate::media::unescape);
     v.ok_or_else(|| StoreError::bad(format!("Missing {name}.")))
 }

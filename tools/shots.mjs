@@ -39,6 +39,20 @@ const block = (p, type) => p.locator(`.page:not([hidden]) [data-block=${type}]`)
 const film_ = async (p) => { await page(p, FILM); await p.waitForFunction(() => document.querySelector('.page:not([hidden]) video')?.readyState > 1); await sleep(300); };
 const crop = async (p) => { await film_(p); await block(p, 'image').first().click(); await p.getByRole('button', { name: 'Crop', exact: true }).click(); await p.getByRole('button', { name: 'Top left corner' }).press('Shift+ArrowRight'); for (const k of ['Shift+ArrowRight', 'Shift+ArrowDown', 'Shift+ArrowDown']) await p.keyboard.press(k); await p.getByRole('button', { name: 'Right side' }).press('Shift+ArrowLeft'); await sleep(200); };
 
+/** The 3D studio over a page, with one of its examples. */
+const studio = (example, more) => async (p) => {
+  await page(p, RICH);
+  await words(p).press('Control+End');
+  await p.keyboard.press('Control+Shift+D');
+  await p.waitForSelector('.start3d', { timeout: 30_000 });
+  await sleep(500);
+  if (example) { await p.locator('.start3d').getByRole('button', { name: example }).click(); await sleep(900); }
+  await more?.(p);
+};
+const spot = async (p, x, y) => { const b = await p.locator('.studio-stage').boundingBox(); return [b.x + b.width * x, b.y + b.height * y]; };
+const pull = async (p, points, let_go = true) => { for (const [i, q] of points.entries()) { await p.mouse.move(...(await spot(p, ...q)), { steps: 8 }); if (!i) await p.mouse.down(); } if (let_go) await p.mouse.up(); await sleep(400); };
+const done3d = async (p) => { await p.getByRole('button', { name: 'Done' }).click(); await p.waitForSelector('.studio', { state: 'detached' }); await sleep(600); };
+
 /** name, width, height, look, opacity, slide, what to do first. A new screen gets a line here. */
 const SCREENS = [
   ['dark', 1160, 740, 'dark', 88, 'light'],
@@ -98,6 +112,23 @@ const SCREENS = [
   ['crop-small', 460, 560, 'glass', 72, 'light', crop],
   ['files', 900, 700, 'glass', 72, 'light', async (p) => { await film_(p); await run(p, 'files of this page'); }],
   ['insert-media', 900, 700, 'dark', 88, 'light', async (p) => { await film_(p); await end(p); await p.keyboard.type('/pic'); }],
+  ['3d-first', 1160, 740, 'dark', 88, 'light', studio()],
+  ['3d-first-glass', 900, 700, 'glass', 72, 'light', studio()],
+  ['3d-first-small', 460, 560, 'glass', 72, 'light', studio()],
+  ['3d-first-smallest', 360, 320, 'dark', 88, 'light', studio()],
+  ['3d-rocket', 1160, 740, 'dark', 88, 'light', studio('Rocket')],
+  ['3d-rocket-glass', 1160, 740, 'glass', 72, 'light', studio('Rocket', async (p) => { await p.mouse.click(...(await spot(p, 0.5, 0.5))); await sleep(400); })],
+  ['3d-rocket-small', 460, 560, 'dark', 88, 'light', studio('Rocket')],
+  ['3d-spring-solid', 1160, 740, 'dark', 100, 'light', studio('Spring')],
+  ['3d-planets-ghost', 1160, 740, 'glass', 37, 'light', studio('Planets')],
+  ['3d-house-glass', 900, 700, 'glass', 72, 'dark', studio('House')],
+  ['3d-draw', 900, 700, 'glass', 72, 'light', studio('', async (p) => { await p.keyboard.press('p'); await pull(p, [[0.25, 0.55], [0.35, 0.3], [0.45, 0.6], [0.55, 0.3], [0.65, 0.6], [0.75, 0.35]]); })],
+  ['3d-pull', 900, 700, 'dark', 88, 'light', studio('', async (p) => { await p.keyboard.press('u'); await pull(p, [[0.35, 0.6], [0.42, 0.52], [0.5, 0.56], [0.58, 0.5], [0.66, 0.6], [0.56, 0.74], [0.42, 0.72], [0.355, 0.61]]); })],
+  ['3d-spin', 900, 700, 'glass', 72, 'light', studio('', async (p) => { await p.keyboard.press('w'); await sleep(500); await pull(p, [[0.56, 0.68], [0.68, 0.55], [0.56, 0.4], [0.62, 0.28]], false); })],
+  ['3d-help', 900, 700, 'glass', 72, 'light', studio('Rocket', async (p) => { await p.keyboard.press('F1'); await sleep(400); })],
+  ['3d-page', 1160, 740, 'dark', 88, 'light', studio('Rocket', done3d)],
+  ['3d-page-glass', 900, 700, 'glass', 72, 'light', studio('Spring', async (p) => { await done3d(p); await block(p, 'scene').locator('img').click(); await sleep(300); })],
+  ['3d-page-small', 460, 560, 'glass', 72, 'light', studio('House', async (p) => { await done3d(p); await block(p, 'scene').locator('img').scrollIntoViewIfNeeded(); await block(p, 'scene').hover(); await block(p, 'scene').locator('.scene-look').click(); await sleep(700); })],
   ['naming', 820, 620, 'dark', 88, 'light', (p) => p.keyboard.press('Control+n')],
   ['empty', 1160, 740, 'dark', 88, 'light', (p) => p.keyboard.press('Control+w')],
 ].filter(([name]) => !only || name.includes(only));
@@ -116,7 +147,7 @@ async function headless() {
   const { chromium } = await import('@playwright/test');
   const { preview } = await import('vite');
   const server = await preview({ root: repo, preview: { port: 5178, host: '127.0.0.1' }, logLevel: 'error' });
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] });
   const slide = (dark) => `<style>body{margin:0;background:${dark ? '#0c1016' : '#fff'};color:${dark ? '#ebf0f4' : '#111418'};font:600 58px 'Segoe UI'}p{margin:60px 40px 0}small{font:300 27px 'Segoe UI';position:fixed;left:40px;bottom:34px}</style>
     <p>Waves &amp; Oscillations</p><svg width="1400" height="420"><path fill="none" stroke="#c2410c" stroke-width="9" d="M${Array.from({ length: 350 }, (_, i) => `${i * 4} ${210 + 150 * Math.exp(-i / 200) * Math.sin(i / 16)}`).join('L')}"/></svg><small>Every oscillation loses a little energy each cycle</small>`;
   for (const [name, width, height, look, opacity, behind, act] of SCREENS) {

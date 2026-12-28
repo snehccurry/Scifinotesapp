@@ -85,7 +85,16 @@ pub fn is_plain(name: &str) -> bool {
     l.ends_with(".txt") || l.ends_with(".md")
 }
 
+/// A drawing's two files have an ending of two words, so that a copy gets `Rocket (2).scene.json`.
+const TWO: [&str; 4] = [".scene.json", ".scene.png", ".ink.json", ".ink.svg"];
+
 pub fn split_ext(name: &str) -> (&str, &str) {
+    for e in TWO {
+        let at = name.len().saturating_sub(e.len());
+        if at > 0 && name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(e) {
+            return name.split_at(at);
+        }
+    }
     match name.rfind('.') {
         Some(i) if i > 0 => (&name[..i], &name[i..]),
         _ => (name, ""),
@@ -129,5 +138,16 @@ mod tests {
             assert!(parts(r).is_err(), "{r} should be refused");
         }
         assert!(parts("Physics/Waves/Wave equation.txt").is_ok());
+    }
+
+    #[test]
+    fn a_drawing_has_an_ending_of_two_words() {
+        assert_eq!(split_ext("Rocket.scene.json"), ("Rocket", ".scene.json"));
+        assert_eq!(split_ext("A.b.Scene.PNG"), ("A.b", ".Scene.PNG"));
+        assert_eq!(split_ext("Arrow.ink.svg"), ("Arrow", ".ink.svg"));
+        assert_eq!(split_ext("scene.json"), ("scene", ".json"));
+        assert_eq!(split_ext(".scene.json"), (".scene", ".json"));
+        assert_eq!(split_ext("तस्वीर.png"), ("तस्वीर", ".png"));
+        assert_eq!(split_ext("none"), ("none", ""));
     }
 }

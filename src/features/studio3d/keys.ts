@@ -1,0 +1,22 @@
+// The keys of the studio, for its help and for the list of all shortcuts. They only work while a drawing is open.
+export const KEYS: { id: string; title: string; keys: string[] }[] = [
+  { id: 'tools', title: 'Select, shape, pull up, spin', keys: ['V', 'B', 'U', 'W'] },
+  { id: 'tools2', title: 'Draw, label, erase', keys: ['P', 'T', 'E'] },
+  { id: 'modes', title: 'Move, turn, size', keys: ['M', 'R', 'S'] },
+  { id: 'nudge', title: 'Move it. With Shift: only a little', keys: ['Arrows', 'PageUp', 'PageDown'] },
+  { id: 'spin', title: 'Turn it round', keys: ['Shift+Left', 'Shift+Right'] },
+  { id: 'down', title: 'Put it down on what is below', keys: ['D'] },
+  { id: 'copy', title: 'Copy it beside itself', keys: ['Ctrl+D'] },
+  { id: 'group', title: 'Group, ungroup', keys: ['Ctrl+G', 'Ctrl+Shift+G'] },
+  { id: 'all', title: 'Select everything', keys: ['Ctrl+A'] },
+  { id: 'clip', title: 'Copy, cut, paste', keys: ['Ctrl+C', 'Ctrl+X', 'Ctrl+V'] },
+  { id: 'undo', title: 'Undo, redo', keys: ['Ctrl+Z', 'Ctrl+Y'] },
+  { id: 'hide', title: 'Hide, delete', keys: ['H', 'Delete'] },
+  { id: 'views', title: 'Look from the front, side, top, corner', keys: ['1', '2', '3', '4'] },
+  { id: 'see', title: 'See all of it, flat view', keys: ['F', '5'] },
+  { id: 'zoom', title: 'Nearer, further', keys: ['+', '-'] },
+  { id: 'sheet', title: 'Bring the sheet nearer, further', keys: ['[', ']'] },
+  { id: 'enter', title: 'Place the shape, change the words', keys: ['Enter'] },
+  { id: 'out', title: 'Stop, let go of the tool', keys: ['Esc'] },
+  { id: 'done', title: 'Save and go back to the page', keys: ['Ctrl+Enter'] },
+];

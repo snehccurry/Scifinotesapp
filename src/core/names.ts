@@ -10,8 +10,10 @@ export const isInside = (r: Ref, folder: Ref) => r === folder || r.startsWith(fo
 export const follow = (r: Ref, from: Ref, to: Ref) => (isInside(r, from) ? to + r.slice(from.length) : r);
 
 export const isPlainName = (n: string) => /\.(txt|md)$/i.test(n);
+/** A drawing's two files have an ending of two words, so that a copy gets `Rocket (2).scene.json`. */
+const TWO = /.(\.(?:scene\.(?:json|png)|ink\.(?:json|svg)))$/i;
 export const splitExt = (n: string): [string, string] => {
-  const i = n.lastIndexOf('.');
+  const i = TWO.exec(n) ? TWO.exec(n)!.index + 1 : n.lastIndexOf('.');
   return i > 0 ? [n.slice(0, i), n.slice(i)] : [n, ''];
 };
 

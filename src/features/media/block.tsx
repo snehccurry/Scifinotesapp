@@ -56,8 +56,8 @@ export const refresh = (name: string) => { fresh.value = { ...fresh.value, [name
 /** The address of one of the page's files. It is another one after the page was renamed or moved. */
 export function address(s: Shown, name: string): string {
   void s.app.tabs.value; // a new list whenever a page got another place
-  const n = fresh.value[name];
-  return s.ctx.page.fileUrl(name) + (n ? `?v=${n}` : '');
+  const n = fresh.value[name], url = s.ctx.page.fileUrl(name);
+  return n && !url.startsWith('blob:') ? `${url}?v=${n}` : url;
 }
 export const isThere = (s: Shown, name = s.embed.value.src) => s.ctx.page.storage.files(s.ctx.page.ref()).then((l) => l.some((f) => f.name === name), () => false);
 

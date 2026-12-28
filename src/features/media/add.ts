@@ -39,9 +39,16 @@ export interface Job {
   make: (job: Job) => Slice | Embed[];
   /** Or do something else with it, such as giving a missing picture its file back. */
   use?: (info: FileInfo) => void;
+  /** The copies are there, and not on the page yet. */
+  after?: (job: Job) => Promise<void>;
   end(ok: boolean): void;
 }
 export const jobs = signal<Job[]>([]);
+
+/** Files that name other files, such as a 3D drawing with its models. What they name is copied with them. */
+export const carriers: { /** Of these files of a page: what else is needed. */ more(page: Ref, names: string[]): Promise<string[]>; /** All are copied. From old names to the ones on this page. */ after(page: Ref, names: Map<string, string>): Promise<void> }[] = [];
+/** Files that are no picture, video or sound, dropped or pasted on a page. True when somebody took them. */
+export const takers: ((tab: Tab, files: File[]) => boolean)[] = [];
 
 let app: App, ids = 0, running = false;
 
@@ -192,6 +199,7 @@ async function work() {
       j.state.value = 'copying';
       try {
         await copy(j);
+        await j.after?.(j);
         if (j.stop.signal.aborted) throw new StoreError('cancelled', '');
         const spot = dropMark(j);
         put(j, false);
@@ -291,7 +299,10 @@ export async function bringBlocks(tab: Tab, from: Ref, slice: Slice, files: stri
   const ed = editorFor(tab.session.ref);
   if (!ed) return;
   if (at === undefined) along.add(ed);
-  await start(tab.session.ref, files.map((name) => ({ page: from, name })), files.length === 1 ? `“${files[0]}”` : `${files.length} files`, (j) => renameIn(slice, j.names), spotFor(ed.editor.state, at));
+  const more = (await Promise.all(carriers.map((c) => c.more(from, files)))).flat(), all = [...new Set([...files, ...more])];
+  await start(tab.session.ref, all.map((name) => ({ page: from, name })), files.length === 1 ? `“${files[0]}”` : `${files.length} files`, (j) => renameIn(slice, j.names), spotFor(ed.editor.state, at), {
+    after: async (j) => { for (const c of carriers) await c.after(j.page, j.names); },
+  });
 }
 
 /** The window is closing while files are still on their way. */

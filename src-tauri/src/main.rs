@@ -132,6 +132,7 @@ fn main() {
             exchange::export_text,
             exchange::export_picture,
             exchange::export_attach,
+            exchange::export_bytes,
             exchange::export_finish,
             exchange::export_cancel,
             exchange::export_pdf,

@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { Ref } from '../storage/types';
-import type { AppInfo, Export, Host, Rescued, TreeChange } from './host';
+import type { AppInfo, Export, ExportKind, Host, Rescued, TreeChange } from './host';
 import type { Settings } from './settings';
 
 export class TauriHost implements Host {
@@ -32,7 +32,7 @@ export class TauriHost implements Host {
   openFile(page: Ref, name: string) { return invoke<void>('open_file', { page, name }); }
   allowMicrophone() { return invoke<void>('allow_microphone'); }
   openLink(url: string) { return invoke<void>('open_link', { url }); }
-  async pickExport(what: 'folder' | 'html' | 'pdf', name: string): Promise<Export | null> {
+  async pickExport(what: ExportKind, name: string): Promise<Export | null> {
     const p = await invoke<{ token: string; place: string } | null>('export_pick', { what, name });
     if (!p) return null;
     const { token } = p;
@@ -43,6 +43,7 @@ export class TauriHost implements Host {
       picture: (page, name) => invoke('export_picture', { token, page, name }),
       attach: (page, name) => invoke('export_attach', { token, page, name }),
       finish: () => invoke('export_finish', { token }),
+      bytes: (b) => invoke('export_bytes', b, { headers: { 'x-token': token } }),
       pdf: (paper) => invoke('export_pdf', { token, paper }),
       cancel: () => invoke('export_cancel', { token }),
       reveal: () => invoke('export_reveal', { token }),

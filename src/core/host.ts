@@ -12,6 +12,9 @@ export type TreeChange =
 export interface Rescued { key: string; page: Ref; title: string; text: string; format: 'txt' | 'md'; at: number }
 
 /** One export, to a place the person picked in Windows' own dialog. */
+/** A folder to put copies in, or one file of that kind. */
+export type ExportKind = 'folder' | 'html' | 'pdf' | 'png' | 'glb' | 'stl';
+
 export interface Export {
   /** The place, as a person reads it. */
   readonly place: string;
@@ -23,6 +26,8 @@ export interface Export {
   /** Copy a video or sound beside the document. Gives its address from there. */
   attach(page: Ref, name: string): Promise<string>;
   finish(): Promise<void>;
+  /** Write these bytes as the whole file. */
+  bytes(b: Uint8Array): Promise<void>;
   /** Print the window's print view (`#print`) into the file. */
   pdf(paper: 'a4' | 'letter'): Promise<void>;
   /** Stop. A half-written document is taken away. */
@@ -64,7 +69,7 @@ export interface Host {
   /** Open a web or mail address in Windows' own browser or mail app. Only after a click. */
   openLink(url: string): Promise<void>;
   /** Ask where to export to. Null when the person changed their mind. */
-  pickExport(what: 'folder' | 'html' | 'pdf', name: string): Promise<Export | null>;
+  pickExport(what: ExportKind, name: string): Promise<Export | null>;
   /** Unsaved words in a safe place outside the notes folder. */
   rescue: {
     /** True when they are safely there. */
@@ -80,7 +85,7 @@ export class WebHost implements Host {
   opened: Ref[] = [];
   /** What was asked of Windows, for tests. */
   links: string[] = [];
-  exports: { what: string; name: string; made: string[]; text: string; done: boolean }[] = [];
+  exports: { what: string; name: string; made: string[]; text: string; bytes?: Uint8Array; done: boolean }[] = [];
   closed = false;
   readonly saved = new Map<string, Rescued>();
   private onS: ((s: Settings) => void)[] = [];
@@ -113,8 +118,8 @@ export class WebHost implements Host {
     if (!isWebLink(url)) throw new Error('Only web and mail addresses can be opened.');
     this.links.push(url);
   }
-  async pickExport(what: 'folder' | 'html' | 'pdf', name: string): Promise<Export> {
-    const e = { what, name, made: [] as string[], text: '', done: false };
+  async pickExport(what: ExportKind, name: string): Promise<Export> {
+    const e: WebHost['exports'][number] = { what, name, made: [], text: '', done: false };
     this.exports.push(e);
     return {
       place: what === 'folder' ? 'In memory' : `In memory/${name}.${what}`,
@@ -123,6 +128,7 @@ export class WebHost implements Host {
       picture: async (page, file) => { e.text += `data:image/png;base64,${page}/${file}`; },
       attach: async (page, file) => { e.made.push(`${page}/${file}`); return `${name} files/${file}`; },
       finish: async () => { e.done = true; },
+      bytes: async (b) => { e.bytes = b; e.done = true; },
       pdf: async () => { e.text = document.getElementById('print')?.textContent ?? ''; e.done = true; },
       cancel: async () => { this.exports = this.exports.filter((x) => x !== e); },
       reveal: async () => {},

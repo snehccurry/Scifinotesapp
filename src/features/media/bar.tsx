@@ -13,6 +13,9 @@ import { wideNow } from './picture';
 import { players } from './player';
 import { openView, shownAt } from './view';
 
+/** What other kinds of block have in this bar: a drawing can be opened, and has a name instead of a caption. */
+export const barFor = new Map<string, (s: Shown) => { name: string; caption: string; open: { icon: IconName; label: string; run(): void }; more?: MenuItem[] }>();
+
 const chosen = signal<{ s: Shown; seen: number } | null>(null);
 let seen = 0;
 
@@ -60,8 +63,8 @@ const Do = ({ icon, label, on, menu, run }: { icon: IconName; label: string; on?
 export function MediaBar() {
   const c = chosen.value;
   if (!c || !c.s.dom.isConnected || c.s.dom.dataset.state || !c.s.ctx.editable) return null;
-  const { s } = c, e = s.embed.value, picture = e.type === 'image', sound = e.type === 'audio', side = alignOf(e.data), player = players.get(s);
-  if (!picture && !player) return null; // it is being recorded
+  const { s } = c, e = s.embed.value, picture = e.type === 'image', sound = e.type === 'audio', side = alignOf(e.data), player = players.get(s), extra = barFor.get(e.type)?.(s);
+  if (!picture && !player && !extra) return null; // it is being recorded
   const at = () => {
     const r = s.dom.querySelector('.media-frame')?.getBoundingClientRect(), view = s.dom.closest('.page-scroll')?.getBoundingClientRect();
     if (!r || !view) return r;
@@ -73,7 +76,8 @@ export function MediaBar() {
   const more = (m: MouseEvent) => {
     const items: MenuItem[] = [
       ...(sound ? [] : [{ label: 'As wide as the page', checked: widthOf(e.data) === 100, run: () => setData(s, { width: 100 }) }, { label: 'Its own size', checked: widthOf(e.data) === null, run: () => setData(s, { width: undefined }) }, 'line' as const]),
-      ...(picture ? [
+      ...(extra?.more ?? []),
+      ...(picture || extra ? [
         { label: 'Copy picture', icon: 'copy' as const, run: () => void copyPicture(s) },
         ...(cropOf(e.data) ? [{ label: 'Show the whole picture', icon: 'picture' as const, run: () => setData(s, { crop: undefined }) }] : []),
       ] : []),
@@ -92,15 +96,15 @@ export function MediaBar() {
     showMenu(m.currentTarget as HTMLElement, 'More', items);
   };
   return (
-    <Float key={e.src} at={at} class="bar media-bar" role="toolbar" label={picture ? 'Picture' : sound ? 'Sound' : 'Video'}>
+    <Float key={e.src} at={at} class="bar media-bar" role="toolbar" label={extra ? extra.name : picture ? 'Picture' : sound ? 'Sound' : 'Video'}>
       {!sound && <>
         {(['left', 'center', 'right'] as const).map((a) => <Do key={a} icon={a} label={{ left: 'On the left', center: 'In the middle', right: 'On the right' }[a]} on={side === a} run={() => setData(s, { align: a === 'left' ? undefined : a })} />)}
         <i class="bar-line" />
         <Do icon="minus" label="Smaller" run={() => widen(-1)} /><Do icon="plus" label="Bigger" run={() => widen(1)} />
         <i class="bar-line" />
       </>}
-      {picture ? <Do icon="crop" label="Crop" on={!!cropOf(e.data)} run={() => openCrop(s)} /> : <Do icon="trim" label="Choose what is played" on={player!.trimming()} run={() => { player!.trim(!player!.trimming()); chosen.value = { s, seen: ++seen }; }} />}
-      <Do icon="caption" label={sound ? 'Name' : 'Caption'} run={caption} />
+      {extra ? <Do icon={extra.open.icon} label={extra.open.label} run={extra.open.run} /> : picture ? <Do icon="crop" label="Crop" on={!!cropOf(e.data)} run={() => openCrop(s)} /> : <Do icon="trim" label="Choose what is played" on={player!.trimming()} run={() => { player!.trim(!player!.trimming()); chosen.value = { s, seen: ++seen }; }} />}
+      <Do icon="caption" label={extra ? extra.caption : sound ? 'Name' : 'Caption'} run={caption} />
       {picture && <Do icon="full" label="Full view  (Space)" run={() => openView(s)} />}
       <Do icon="more" label="More" menu run={more} />
     </Float>

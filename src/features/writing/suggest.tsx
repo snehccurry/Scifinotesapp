@@ -23,7 +23,7 @@ export function trigger(before: string, kind: 'plain' | 'rich'): { mark: Mark; t
   if (link) return { mark: '[[', typed: link[1], back: link[0].length };
   const tag = /(?:^|[\s(])#(\p{L}[\p{L}\p{M}\p{N}_/-]*)$/u.exec(before);
   if (tag) return { mark: '#', typed: tag[1], back: tag[1].length + 1 };
-  const slash = kind === 'rich' && /(?:^|\s)\/((?:\p{L}[\p{L}\p{N} ]{0,20})?)$/u.exec(before);
+  const slash = kind === 'rich' && /(?:^|\s)\/((?:\d{0,2}\p{L}[\p{L}\p{N} ]{0,20})?)$/u.exec(before);
   return slash ? { mark: '/', typed: slash[1], back: slash[1].length + 1 } : null;
 }
 

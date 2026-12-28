@@ -97,7 +97,10 @@ impl Writer {
     }
 
     pub fn text(&mut self, s: &str) -> Result<()> {
-        Ok(files::put(&mut self.out, s.as_bytes())?)
+        self.bytes(s.as_bytes())
+    }
+    pub fn bytes(&mut self, b: &[u8]) -> Result<()> {
+        Ok(files::put(&mut self.out, b)?)
     }
 
     /// The bytes of a picture as a `data:` address, straight from the file, however big it is.

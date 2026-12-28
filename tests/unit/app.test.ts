@@ -190,4 +190,10 @@ describe('commands', () => {
     off();
     expect(commands()).toEqual([]);
   });
+
+  it('the keys of a studio may be used by the page too, but not twice in the studio', () => {
+    const off = registerCommands({ id: 's1', title: 'S', group: '3D', keys: ['Ctrl+Shift+P'], scope: 'there', shown: true, run() {} });
+    expect(() => registerCommands({ id: 's2', title: 'S', group: '3D', keys: ['Ctrl+Shift+P'], scope: 'there', shown: true, run() {} })).toThrow('s1');
+    off();
+  });
 });

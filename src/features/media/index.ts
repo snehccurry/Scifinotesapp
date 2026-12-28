@@ -4,7 +4,7 @@ import { editorOf } from '../../app/PageView';
 import { addNodeMenu, addOverlay, addPanel } from '../../app/slots';
 import type { App, Tab } from '../../core/app';
 import { registerCommands } from '../../core/commands';
-import { accept } from '../../core/kinds';
+import { accept, kindOf } from '../../core/kinds';
 import { momentIn } from '../../core/links';
 import { depthOf, follow } from '../../core/names';
 import { registerBlock } from '../../editor/blocks';
@@ -13,7 +13,7 @@ import { isRich } from '../../editor/rich/rich';
 import type { PageEditor } from '../../editor/types';
 import { filesOf } from '../../format/embed';
 import type { Ref } from '../../storage/types';
-import { addFiles, blockOf, bringBlocks, cursorMoved, embedsIn, importing, putOn, tabOf } from './add';
+import { addFiles, blockOf, bringBlocks, cursorMoved, embedsIn, importing, putOn, tabOf, takers } from './add';
 import { arrivals, Elsewhere } from './arriving';
 import { barHooks, MediaBar } from './bar';
 import { drawBlock, pick } from './block';
@@ -65,6 +65,7 @@ export function media(app: App) {
       void addFiles(tab, clip.media, { at });
       return true;
     }
+    if (clip.rest.length && takers.some((f) => f(tab, clip.rest))) return true;
     if (clip.other.length && at === undefined) {
       app.tell(`${some(clip.other)} can’t go on a page. Drop text files on your notebooks to bring them in.`, { tone: 'bad' });
       return true;
@@ -117,7 +118,7 @@ export function media(app: App) {
     const tab = app.active.value, ed = editorOf(tab);
     if (e.defaultPrevented || app.panel.value || !tab || !ed || !e.dataTransfer || !(e.target as Element).closest?.('.page')) return;
     const clip = sort(e.dataTransfer, false);
-    if (!clip.media.length) return; // text files and folders are for the import
+    if (!clip.media.length && !clip.rest.some((f) => kindOf(f.name) === 'model')) return; // text files and folders are for the import
     e.preventDefault();
     const r = isRich(ed) ? ed.editor.view.dom.getBoundingClientRect() : null;
     take(ed, clip, undefined, isRich(ed) && r ? ed.editor.view.posAtCoords({ left: clamp(e.clientX, r.left + 2, r.right - 2), top: clamp(e.clientY, r.top + 2, r.bottom - 2) })?.pos ?? ed.editor.state.doc.content.size : 0);

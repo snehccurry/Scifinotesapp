@@ -39,11 +39,11 @@ export function Shell({ app }: { app: App }) {
   }, [s.look, s.motion, s.opacity, s.textSize]);
 
   const side = !alone && (narrow ? app.drawer.value : s.sidebar);
-  const panel = app.panel.value, Extra = panel ? slots.panels.get(panel) : undefined, q = app.question.value;
+  const panel = app.panel.value, Extra = panel ? slots.panels.get(panel) : undefined, q = app.question.value, whole = !!panel && slots.whole.has(panel);
   return (
-    <div class={`shell${narrow ? ' is-narrow' : stacked ? ' is-stacked' : ''}`}>
-      <Titlebar app={app} />
-      <div class="deck">
+    <div class={`shell${narrow ? ' is-narrow' : stacked ? ' is-stacked' : ''}${whole ? ' is-whole' : ''}`}>
+      <Titlebar app={app} whole={whole} />
+      <div class="deck" inert={whole}>
         {narrow && side && <div class="shade" onClick={() => { app.drawer.value = false; }} />}
         {side && (
           <div class="side" style={narrow ? undefined : { width: `${stacked ? s.midWidth : s.leftWidth + s.midWidth}px` }} onKeyDown={(e) => { if (narrow && e.key === 'Escape') app.drawer.value = false; }}>

@@ -411,6 +411,12 @@ fn exports_are_whole_and_leave_the_app_s_own_files_behind() {
     assert_eq!(s.export_copy(&only.r, &out.0).unwrap(), "Only words.md");
     assert_eq!(s.export_copy(&only.r, &out.0).unwrap(), "Only words (2).md");
     assert!(s.export_copy("Physics", &t.0.join("Physics")).is_err(), "not into the notes themselves");
+    let mut w = Writer::new(&out.0.join("Rocket.glb")).unwrap();
+    w.bytes(&[0x67, 0x6c, 0, 255]).unwrap();
+    assert!(!out.0.join("Rocket.glb").exists(), "nothing is there before it is whole");
+    w.finish().unwrap();
+    assert_eq!(fs::read(out.0.join("Rocket.glb")).unwrap(), [0x67, 0x6c, 0, 255]);
+
     let mut w = Writer::new(&out.0.join("Page.html")).unwrap();
     w.text("<img src=\"").unwrap();
     w.picture(&s, &p.r, "a.png").unwrap();

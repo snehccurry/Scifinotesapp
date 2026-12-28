@@ -14,7 +14,7 @@ interface Bin { item: TrashItem; nodes: Node[]; file?: Uint8Array }
 export class MemoryStorage implements Storage {
   private nodes = new Map<Ref, Node>();
   private bin = new Map<string, Bin>();
-  private urls = new Map<string, string>();
+  private urls = new WeakMap<Uint8Array, string>();
   private n = 0;
   /** Tests can make the next save fail, as a full disk would. */
   failNextSave: StoreError | null = null;
@@ -292,9 +292,8 @@ export class MemoryStorage implements Storage {
   fileUrl(page: Ref, name: string) {
     const bytes = this.nodes.get(page)?.page?.files.get(name);
     if (!bytes) return 'about:blank#missing';
-    const key = `${page}/${name}/${bytes.length}`;
-    if (!this.urls.has(key)) this.urls.set(key, URL.createObjectURL(new Blob([bytes as BlobPart], { type: this.info(name, 0).mime })));
-    return this.urls.get(key)!;
+    if (!this.urls.has(bytes)) this.urls.set(bytes, URL.createObjectURL(new Blob([bytes as BlobPart], { type: this.info(name, 0).mime })));
+    return this.urls.get(bytes)!;
   }
   private store(page: Ref, name: string, bytes: Uint8Array, replace: boolean) {
     const p = this.rich(page), base = name.split(/[/\\]/).pop()!;

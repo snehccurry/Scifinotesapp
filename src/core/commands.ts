@@ -12,6 +12,8 @@ export interface Command {
   when?: () => boolean;
   /** Listed on the shortcuts sheet only: the editor handles these keys itself. */
   shown?: boolean;
+  /** These keys only work in one place, such as the 3D studio, so they may do something else outside it. */
+  scope?: string;
   /** Takes something away. The palette lists it after everything else that fits. */
   danger?: boolean;
   run(): void | Promise<void>;
@@ -24,7 +26,7 @@ export function registerCommands(...list: Command[]): () => void {
   for (const c of list) {
     if (all.has(c.id)) throw new Error(`Two commands are called ${c.id}`);
     for (const k of c.keys ?? []) {
-      const other = [...all.values()].find((o) => o.keys?.some((x) => normal(x) === normal(k)));
+      const other = [...all.values()].find((o) => o.scope === c.scope && o.keys?.some((x) => normal(x) === normal(k)));
       if (other) throw new Error(`${k} already runs ${other.id}, so ${c.id} cannot use it`);
     }
     all.set(c.id, c);
@@ -56,10 +58,10 @@ export function pressed(e: KeyboardEvent): string {
   return [e.ctrlKey || e.metaKey ? 'ctrl' : '', e.altKey ? 'alt' : '', e.shiftKey ? 'shift' : '', key].filter(Boolean).join('+');
 }
 
-export function handleKey(e: KeyboardEvent): boolean {
+export function handleKey(e: KeyboardEvent, only?: (c: Command) => boolean): boolean {
   if (e.isComposing || e.defaultPrevented) return false;
   const k = pressed(e);
-  const c = commands().find((x) => !x.shown && x.keys?.some((y) => normal(y) === k) && (x.when?.() ?? true));
+  const c = commands().find((x) => !x.shown && (only?.(x) ?? true) && x.keys?.some((y) => normal(y) === k) && (x.when?.() ?? true));
   if (!c) return false;
   e.preventDefault();
   e.stopPropagation();
