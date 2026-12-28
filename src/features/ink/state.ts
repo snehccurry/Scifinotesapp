@@ -142,7 +142,7 @@ export class InkStudio {
   set<K extends Drawer | 'erase'>(k: K, v: Partial<Habits[K]>) { this.keep({ [k]: { ...this.habits.value[k], ...v } } as Partial<Habits>); }
   keep(v: Partial<Habits>) {
     this.habits.value = { ...this.habits.value, ...v };
-    this.app.set({ more: { ...this.app.settings.value.more, [this.habitsAt]: this.habits.value } });
+    this.app.note(this.habitsAt, this.habits.value);
   }
   sheet(v: { paper?: Paper; lines?: Lines }) { if (this.now.paper === 'none') return; this.keep(v); this.commit({ ...this.now, ...v }, 'Paper'); }
   clear() { if (this.now.strokes.some(isStroke)) this.commit({ ...this.now, strokes: this.now.strokes.filter((s) => !isStroke(s)) }, 'Wipe the sheet'); }

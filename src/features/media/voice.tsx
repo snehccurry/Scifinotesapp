@@ -43,7 +43,7 @@ export async function record(app: App, tab: Tab, o: { ask?: boolean } = {}) {
     if (!knows && o.ask !== false) {
       const yes = await app.ask({ title: 'Record with the microphone?', text: 'Sound is recorded only while the red light is on, and it stays on this PC, in the folder of the page.', yes: 'Record' });
       if (!yes) return;
-      app.set({ more: { ...app.settings.value.more, media: { ...(app.settings.value.more.media as object), mic: true } } });
+      app.note('media', { ...(app.settings.value.more.media as object), mic: true });
     }
     const page = await ensureRich(tab);
     if (!page) return;

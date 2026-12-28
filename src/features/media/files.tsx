@@ -7,7 +7,7 @@ import type { App } from '../../core/app';
 import { escapeUrl, type Embed } from '../../format/embed';
 import type { FileInfo, FileKind } from '../../storage/types';
 import { blockOf, putOn } from './add';
-import { bytes } from './maths';
+import { bytes } from '../../core/say';
 
 const ICON: Record<FileKind, IconName> = { image: 'picture', video: 'video', audio: 'sound', model: 'cube', drawing: 'cube', text: 'plain' };
 const media = (f: FileInfo) => ['image', 'video', 'audio'].includes(f.kind);

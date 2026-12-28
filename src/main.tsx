@@ -1,7 +1,10 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { render } from 'preact';
+import { AppGuard, Broken, report } from './app/Guard';
+import { registerParts } from './app/parts';
 import { Shell } from './app/Shell';
+import { movePlaces } from './app/places';
 import { slots } from './app/slots';
 import { App } from './core/app';
 import { registerAppCommands } from './core/app-commands';
@@ -19,23 +22,33 @@ import './styles/editor.css';
 import './styles/media.css';
 import './styles/studio.css';
 
+const root = document.getElementById('app')!, real = isTauri();
+let host: Host = real ? new TauriHost() : new WebHost();
+// Mistakes that no part of the window caught.
+addEventListener('error', (e) => { if (e.error) report(host, e.error); });
+addEventListener('unhandledrejection', (e) => report(host, e.reason));
+
 async function boot() {
-  const real = isTauri();
-  let storage: Storage, host: Host;
-  if (real) [storage, host] = [new TauriStorage(invoke as Invoke), new TauriHost()];
+  let storage: Storage;
+  if (real) storage = new TauriStorage(invoke as Invoke);
   else {
     // `npm run dev` in a browser: the whole interface over notes kept in memory.
     const memory = new MemoryStorage();
     await (await import('./dev/sample')).fill(memory, (window as { sampleFiles?: Record<string, string> }).sampleFiles);
     const q = new URLSearchParams(location.search);
     const look = q.get('look') === 'glass' ? 'glass' : 'dark';
-    [storage, host] = [memory, new WebHost({ look, opacity: Number(q.get('opacity')) || 88 })];
+    const web = new WebHost({ look, opacity: Number(q.get('opacity')) || 88 });
+    web.first = (q.get('first') ?? '') as typeof web.first;
+    if (q.has('broken')) web.info = async () => { throw new Error('Asked for by the address.'); };
+    [storage, host] = [memory, web];
   }
   const app = new App(storage, host);
   registerAppCommands(app);
+  registerParts(app);
+  app.onMoved.push((from, to) => movePlaces(app, from, to));
   features.forEach((install) => install(app));
   await app.start();
-  render(<Shell app={app} />, document.getElementById('app')!);
+  render(<AppGuard app={app}><Shell app={app} /></AppGuard>, root);
 
   addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]') && !['ctrl+k', 'ctrl+p'].includes(pressed(e))) return;
@@ -56,4 +69,8 @@ async function boot() {
   if (real && host.page) void listen('quit', () => { app.quitting = true; host.close(); });
 }
 
-void boot();
+void boot().catch((e) => {
+  report(host, e);
+  host.onClose(async () => true);
+  render(<Broken host={host} title="The app could not start" text={`${e instanceof Error ? e.message : (e?.message ?? e)} Nothing was changed. Your notes are ordinary files in their folder.`} />, root);
+});

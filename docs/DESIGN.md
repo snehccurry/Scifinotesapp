@@ -2,7 +2,7 @@
 
 What the new app is, how it is built, and the contracts that let several people add to it without breaking each other's work. Read all of it before changing code.
 
-The first app (`notesapp.py`) stays in the repository, and stays the released one, until this one replaces it.
+The first app (`notesapp.py`) stays in the repository, and stays the released one, until the owner releases this one.
 
 ## 1. What people like today, and must keep
 
@@ -16,7 +16,7 @@ The first app (`notesapp.py`) stays in the repository, and stays the released on
 | A page in its own window; a page is open in one place at a time | Same |
 | Python-style indenting, bullets, numbers, Alt+Up/Down, Ctrl+D, Ctrl+. | Same rules, tested case by case in `tests/unit/plain-keys.test.ts` |
 | Plain `.txt` files in `Documents\SciFiNotes`, or `SCIFINOTES_HOME` | Same folder, same files |
-| Deleting goes to `.trash` | Same folder; Undo puts it back, and the trash screen comes with slice 4 |
+| Deleting goes to `.trash` | Same folder; Undo puts it back, and the trash screen shows what is in it |
 | Remembers tabs, windows, look, sizes | Same; the old settings are read once |
 
 ## 2. Stack, and why
@@ -35,7 +35,7 @@ Two things learned the hard way:
 1. **Transparent windows need `no_redirection_bitmap(true)` and a clear `background_color`.** With `transparent(true)` alone the glass can lie over plain white instead of the desktop. Page screenshots do not show this. Only a picture of the real screen does, so `npm run shots -- --real` checks it with a coloured window behind.
 2. **CodeMirror adds a `<style>` element**, which the content policy blocks. It gets the one nonce the policy allows (`scifi-editor`). TipTap's own style injection is turned off and its rules are in `styles/editor.css`. Never add `unsafe-inline`.
 
-Libraries: MIT, Apache-2.0, BSD or similar, pinned to an exact version, with lock files. A few small crates inside Tauri, and Lightning CSS (used only while building), are MPL-2.0: fine unchanged, and to be named in the list of licences that ships with the app (slice 4). Add a library only if it saves real work, is on npm or crates.io, and has such a licence. No GPL, no paid packs, no downloads at run time.
+Libraries: MIT, Apache-2.0, BSD or similar, pinned to an exact version, with lock files. A few small crates inside Tauri, and Lightning CSS (used only while building), are MPL-2.0: fine unchanged, and named in the list of licences that ships with the app (`LICENCES.txt`, made by `npm run licences`). Add a library only if it saves real work, is on npm or crates.io, and has such a licence. No GPL, no paid packs, no downloads at run time.
 
 Preact 11 does not add `px` to numbers in `style`. Write the unit.
 
@@ -50,6 +50,7 @@ index.html, src/                      the interface
     session.ts                        PageSession: one open page, autosave, conflicts, retries
     commands.ts, app-commands.ts      the command list behind palette, shortcuts sheet and keyboard
     settings.ts, host.ts, tauri-host.ts   settings and windows; WebHost is the test double
+    say.ts, undo.ts, colors.ts        numbers, sizes and days in words; steps back and forward; the named colours
     names.ts, links.ts                names and references; addresses of links between pages
     words.ts, find.ts, diff.ts        a page as plain words, finding in it, what changed between two texts
     kinds.ts                          which files are pictures, videos, sounds; the same list as kinds.rs
@@ -67,20 +68,27 @@ index.html, src/                      the interface
   app/                                the window: title bar, meter, sidebar, tabs, page, panels, menu, dialog, icons
     insert.ts                         the insert menu's list, `registerInsert`, `ensureRich`
     slots.ts                          where features add panels, page tools, bars and menu lines
-    Picker, SplitDialog, Preview, Float   shared: type and pick, list with a view, a page to look at, a floating bar
+    Picker, SplitDialog, Preview, Float, Choose, Progress, Keys   shared: type and pick, list with a view, a page to
+                                      look at, a floating bar, one of a few, how far a job is, a shortcut as keys
+    Guard.tsx, Sorry.tsx              what is shown when a part of the window breaks
+    places.ts, parts.ts               where you were on each page; F6 from part to part
     drag.ts                           dragging notebooks, sections and pages
   features/index.ts                   the list of installed features, one folder each: writing, search, organize,
-                                      history, templates, media, studio3d, exchange (import and export), rescue
+                                      history, templates, media, studio3d, ink, exchange (import and export), trash,
+                                      backup, welcome, about (licences), rescue
   styles/                             tokens.css, base.css, shell.css, editor.css, media.css, studio.css
   dev/sample.ts                       made-up notes for development and pictures
 src-tauri/
-  src/                                commands.rs, exchange.rs, media.rs, permissions.rs, system.rs, windows.rs,
-                                      settings.rs, main.rs
+  src/                                commands.rs, exchange.rs, backup.rs, media.rs, permissions.rs, system.rs, windows.rs,
+                                      settings.rs, single.rs (one running copy), loader.rs (one file), welcome.rs, main.rs
+  welcome/                            the first pages and their files, made by tools/welcome.mjs
   store/                              scifi-store: everything that touches notes; no window code, tests by itself
 tests/shared/                         cases that Rust and TypeScript both must pass
 tests/unit, tests/e2e                 vitest; Playwright on the real window
 tools/launch.mjs, screen.*, shots.mjs start the real app on throwaway folders; pictures
 tools/film.ts                         small videos, sounds and drawings made by code, for tests and pictures
+tools/audit.mjs                       names, contrast and sizes of what is on the screen
+tools/icon.mjs, licences.mjs, package.mjs   the icon, the list of licences, the file people download
 ```
 
 ## 4. On disk
@@ -100,6 +108,7 @@ Physics/                              notebook
         pendulum.png
         Spring.scene.json             a 3D drawing
         Spring.scene.png              its picture, shown in the page and by other apps
+        Beats.ink.json, Beats.ink.svg   an ink drawing and its picture
       .history/                       earlier versions of page.md
       .history/files/<name>/          earlier versions of drawings
 .trash/
@@ -176,6 +185,46 @@ GitHub-style Markdown, readable anywhere. Blocks are one ordinary line, with the
 - Facts and things this version does not know are kept and written back. A drawing with a higher `v` is only shown. A damaged file is never opened half and never written over.
 - **Endings of two words** (`.scene.json`, `.scene.png`, `.ink.json`, `.ink.svg`) count as one ending, in `names.rs` and `names.ts`: a copy is `Rocket (2).scene.json`.
 
+### Ink
+
+`<Name>.ink.json` is the drawing and `<Name>.ink.svg` its picture, which any browser shows. One stroke is one line of the file. One unit is one dot on the screen at normal size.
+
+```
+{
+  "v": 1,
+  "w": 860,
+  "h": 420,
+  "paper": "clear",
+  "lines": "plain",
+  "strokes": [
+    { "tool": "pen", "color": "white", "size": 3, "at": [60, 60, 141, 92, 165, 91], "press": [0.5, 0.38, 0.35] },
+    { "tool": "box", "color": "cyan", "size": 3, "at": [420, 60, 490, 130] }
+  ]
+}
+```
+
+- `tool` is `pen`, `marker` or a shape: `line`, `arrow`, `box`, `oval`. `at` is x, y, x, y; a shape has only its two corners or ends. `press` is how hard the pen was pressed at each point, and is left out when it never changed.
+- `paper` is `clear` (the page shows through), `dark`, `white` or `none` (it lies over a picture). `lines` is `plain`, `lines`, `squares` or `dots`.
+- The same promises as for 3D drawings: what is not known is kept and written back, a higher `v` is only shown, a damaged file is never written over, and the picture is made again when it is missing.
+- **Ink over a picture** is a drawing of its own, named in the picture's `ink` fact. The picture never changes. It follows the crop, and it can be taken off again.
+- The picture of a sheet with `clear` paper has dark paper in it, so white ink can be seen on a white page of another program. The app asks for it with `#clear` at the end of the address and gets no paper; print asks with `#print` and gets darker colours. `:target` in the SVG does this, without a script.
+
+### A backup
+
+One ordinary `.zip`, which any program can open:
+
+```
+Read me.txt                           what this is, in a few plain words
+Notes/Physics/Waves/...               every notebook as it lies on the disk, with pictures, drawings and history
+backup.json                           the last thing written: when each file was made and changed
+```
+
+- The trash, settings and half-copied files stay out. Links and junctions are not followed.
+- It is written under a temporary name, read back and checked piece by piece, and only then gets its name. Stopping, a full disk or a crash leave no file that looks like a backup.
+- **Bringing back never replaces anything.** Notebooks are picked by name; one whose name is taken comes in beside it, as `Physics (backup 20 Dec 2026)`. Each is built completely under a hidden name first. A damaged file is left out and named, the rest comes in.
+- Every name in the archive is checked like any other reference. Sizes are counted while unpacking, not believed.
+- It is only made when someone asks. A copy of everything each day would fill a disk with videos without a word.
+
 ### From the first app
 
 There is no upgrade step. Old notebooks are valid as they are, and the first app can still open every `.txt` afterwards (page folders are invisible to it).
@@ -190,7 +239,11 @@ Beyond pages and files, `Storage` answers three questions over all notes: `searc
 
 To add a storage method: `types.ts` → `store/` with a Rust test → `commands.rs` and the list in `main.rs` → `tauri.ts` → `memory.ts` → a case in `contract.ts`. The contract runs on the double (vitest) and on the real window (Playwright), so the two cannot drift apart.
 
-Files are shown with `storage.fileUrl(page, name)`. In the app that is `http://media.localhost/<notebook>/<section>/<page>/files/<name>`: read-only, one page's `files/`, known types only, with byte ranges so video can seek, and allowed on a canvas so a frame can be captured. A refused file gives no reason, not even a status. After replacing a file under the same name, add `?v=<number>` to see the new one.
+Files are shown with `storage.fileUrl(page, name)`. In the app that is `http://media.localhost/<notebook>/<section>/<page>/files/<name>`: read-only, one page's `files/`, known types only, with byte ranges so video can seek, and allowed on a canvas so a frame can be captured. A refused file gives no reason, not even a status. After replacing a file under the same name, add `?v=<number>` to see the new one. `storage.trashUrl(id, name?)` is the same for a page in the trash, `/.trash/<id>/files/<name>`, and for one trashed file, `/.trash/<id>`.
+
+**The trash** is `trash`, `trashFile`, `trashList`, `trashLook` (the words of a page, or the pages of a section or notebook, and how much it is), `trashRestore` and `trashDelete`. Looking changes nothing. Restoring gives a free name when the old one is taken, and makes the notebook again when it is gone.
+
+**A backup** is made and read in Rust like an export: `host.pickBackup(name)` and `host.openBackup()` show Windows' dialog and give back a handle, with `progress` to ask and `stop`. `host.pickFolder()` and `useFolder` choose another notes folder; the app then starts again with it. It moves nothing: people copy their notes in File Explorer, where they see what happens.
 
 **Export** never gives the page a path. `host.pickExport(kind, name)` lets Rust show Windows' dialog and gives back a handle (`Export`): `copy` a page, section or notebook with its files, or write a web page bit by bit (`text`, `picture` as data, `attach` for video and sound, `finish`), or write a file made in the window (`bytes`, for the kinds `png`, `glb` and `stl`), or print the window to a PDF (`pdf`). A file gets its name when it is complete; `cancel` leaves nothing behind. The document itself is drawn by `features/exchange/render.ts` from the same nodes as the editor. For the PDF it is put into `#print`, the only thing the print style shows.
 
@@ -200,7 +253,13 @@ Files are shown with `storage.fileUrl(page, name)`. In the app that is `http://m
 
 Errors are `StoreError` with a `code`: `badRef`, `notFound`, `conflict`, `plainPage`, `cancelled`, `io`. Messages are already fit to show.
 
-Several windows: each has its own `App`. Settings are held in Rust and sent to every window. Changes to notebooks are announced with `host.announce`, and open pages follow. Rust owns window places and which page each window shows.
+Several windows: each has its own `App`. Settings are held in Rust and sent to every window. `settings.more` is a drawer for features: write with `app.note(name, value)`, because each name in it is merged by itself, and two windows never take each other's words away. Changes to notebooks are announced with `host.announce`, and open pages follow. Rust owns window places and which page each window shows.
+
+**One running copy** (`single.rs`) for each settings folder. A locked file, `running.lock`, says that a copy is running, and is free again the moment it ends, however it ends. A second start brings the first window to the front and leaves. If the first is just closing, the second waits and takes its place.
+
+**The start** (`main.rs`): the lock, then WebView2 (missing: a question with the address of Microsoft's page), then the notes folder (`SCIFINOTES_HOME`, else the one picked in the settings, else the usual one). A folder that is away, such as a drive that is not connected, is said in words and never replaced by an empty one. `tree` also refuses when the folder vanishes while the app runs. No `settings.json` means it is the first time: `info.first` is `new` when there are no notebooks either, and only then are the first pages made; it is `upgrade` when there are, and then nothing is written among the notes.
+
+**When something breaks**: `Guard.tsx` catches a mistake in what is drawn. A page that breaks shows a short text and *Try again* in its own place, a panel closes with a message, and only when the whole window breaks is there a screen for it. The words are held by the page's session, not by what is drawn, and are saved all the same. What went wrong is added to `problems.txt` in the settings folder, at most about 100 KB, and is never sent anywhere.
 
 ## 6. Safety
 
@@ -251,41 +310,47 @@ An instrument you see through: ink-blue or smoke, hairlines, small corners, one 
 - The list of pages draws only what can be seen. Its rows are 52 px high (`ROW` in `Sidebar.tsx` and `.row.is-page` in `shell.css` must agree).
 - Movement answers an action and is over in under 200 ms. Nothing moves by itself.
 - Widths: from 940 px three columns; from 620 px notebooks above pages in one column; below that the column slides over the page. The smallest window is 360 by 320 and must be usable.
+- A list is one stop for Tab, on the row that is open; the arrow keys go on from there.
+- A contrast theme of Windows takes all colours away. Colour that says something (swatches, the meter, switches) keeps them with `forced-color-adjust: none`, and what is chosen gets a frame: see the block in `base.css`, and look with `npm run shots -- --strong`.
+- Controls are at least 24 by 24, or have that much room around their middle.
 - Every control has a name and a visible focus, and works from the keyboard. Panels use `Dialog`, menus use `showMenu`. Text contrast is at least 4.5 to 1 on the app's own surfaces.
 
 ## 8. Keyboard
 
 `registerCommands` refuses a key that is already taken. The shortcuts sheet is made from the same list.
 
-| Keys | Does | Slice |
-| --- | --- | --- |
-| Ctrl+K, Ctrl+P | Search pages and actions | done |
-| Ctrl+N / Ctrl+Alt+N | New page / new plain page | done |
-| F2, Delete, Ctrl+S | Rename, move to trash (in lists), save now | done |
-| Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab | Close tab, next, previous | done |
-| Ctrl+Shift+O, Ctrl+\ | Page in its own window, show or hide notebooks | done |
-| Ctrl+Shift+P, Ctrl+Shift+G | Pin on top, Dark or Glass | done |
-| Ctrl+Shift+= / Ctrl+Shift+- | More solid / more see-through | done |
-| Ctrl+= / Ctrl+- | Bigger / smaller text | done |
-| Ctrl+, and F1 | Settings, shortcuts | done |
-| Tab, Shift+Tab, Alt+Up, Alt+Down, Ctrl+D, Ctrl+. | Writing keys of the first app | done |
-| Ctrl+F, Ctrl+H, F3, Shift+F3 | Find in page, replace, next, previous | done |
-| Ctrl+Shift+F | Search everything | done |
-| Ctrl+B, Ctrl+I, Ctrl+E, Ctrl+Shift+S, Ctrl+L | Bold, italic, code, strike, link | done |
-| Ctrl+Alt+0 to 3, Ctrl+Shift+7, 8, 9 | Plain words and headings; numbers, bullets, to-do list | done |
-| `/`, `[[`, `#` | Insert menu, link to a page, tag | done |
-| Ctrl+Enter, Alt+Enter | Tick a to-do item or leave code and tables; follow the link at the cursor | done |
-| Ctrl+Shift+H | Page history | done |
-| Ctrl+Shift+M, Ctrl+Alt+R | Add a picture, video or sound; record a voice note, or stop | done |
-| F8, F9 | Play or pause, note this moment: also while typing | done |
-| Space, Tab (a block is selected) | Play or full view; go to its buttons | done |
-| Space or K, Left, Right, J, L, `,` `.`, Home, End (in a player) | Play; 5 seconds, 10 seconds, one frame, start, end | done |
-| M, N, C, F (in a player) | Sound off, note this moment, save it as a picture, whole screen | done |
-| Arrows, + -, 0, F (full view) | Next picture, zoom, fit, whole screen | done |
-| Ctrl+Shift+D | New 3D drawing | done |
-| Letters, numbers, arrows (in the 3D studio) | The list is in `studio3d/keys.ts`, in the studio's help (`?`) and in the shortcuts sheet | done |
-| Ctrl+Shift+I | New ink drawing | 4 |
-| Ctrl+Shift+Delete, Ctrl+Shift+B | Trash, back up now | 4 |
+| Keys | Does |
+| --- | --- |
+| Ctrl+K, Ctrl+P | Search pages and actions |
+| Ctrl+N / Ctrl+Alt+N | New page / new plain page |
+| F2, Delete, Ctrl+S | Rename, move to trash (in lists), save now |
+| Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab | Close tab, next, previous |
+| Ctrl+Shift+O, Ctrl+\ | Page in its own window, show or hide notebooks |
+| Ctrl+Shift+P, Ctrl+Shift+G | Pin on top, Dark or Glass |
+| Ctrl+Shift+= / Ctrl+Shift+- | More solid / more see-through |
+| Ctrl+= / Ctrl+- | Bigger / smaller text |
+| Ctrl+, and F1 | Settings, shortcuts |
+| Tab, Shift+Tab, Alt+Up, Alt+Down, Ctrl+D, Ctrl+. | Writing keys of the first app |
+| Ctrl+F, Ctrl+H, F3, Shift+F3 | Find in page, replace, next, previous |
+| Ctrl+Shift+F | Search everything |
+| Ctrl+B, Ctrl+I, Ctrl+E, Ctrl+Shift+S, Ctrl+L | Bold, italic, code, strike, link |
+| Ctrl+Alt+0 to 3, Ctrl+Shift+7, 8, 9 | Plain words and headings; numbers, bullets, to-do list |
+| `/`, `[[`, `#` | Insert menu, link to a page, tag |
+| Ctrl+Enter, Alt+Enter | Tick a to-do item or leave code and tables; follow the link at the cursor |
+| Ctrl+Shift+H | Page history |
+| Ctrl+Shift+M, Ctrl+Alt+R | Add a picture, video or sound; record a voice note, or stop |
+| F8, F9 | Play or pause, note this moment: also while typing |
+| Space, Tab (a block is selected) | Play or full view; go to its buttons |
+| Space or K, Left, Right, J, L, `,` `.`, Home, End (in a player) | Play; 5 seconds, 10 seconds, one frame, start, end |
+| M, N, C, F (in a player) | Sound off, note this moment, save it as a picture, whole screen |
+| Arrows, + -, 0, F (full view) | Next picture, zoom, fit, whole screen |
+| Ctrl+Shift+D | New 3D drawing |
+| Letters, numbers, arrows (in the 3D studio) | The list is in `studio3d/keys.ts`, in the studio's help (`?`) and in the shortcuts sheet |
+| Ctrl+Shift+I | New ink drawing |
+| Letters, arrows (in the ink studio) | The list is in `ink/keys.ts`, in the studio's help (`?`) and in the shortcuts sheet |
+| Ctrl+Shift+Delete, Ctrl+Shift+B | Trash; back up, or bring notes back |
+| F6, Shift+F6 | Next and previous part of the window: title bar, notebooks, pages, tabs, page, messages. Tab makes a step on a page, so this is the way out of it |
+| Ctrl+Enter (in the search box) | Open the page in a new tab |
 
 Studios (3D and ink) take single letters while they are open and must show them in the shortcuts sheet as `shown` commands. Give those commands `scope: '<panel>'`: keys are only compared within one scope, so the studio's Ctrl+D and the page's do not collide. While a whole panel is open, only the keys for the look of the window (group Look) and for playing a sound go to the app; all others belong to the studio.
 
@@ -362,11 +427,25 @@ A studio that fills the window. Four ways to begin: place a shape, pull a sketch
 - Lengths: three.js, `.glb` and other programs use metres, `.stl` files are taken and written as millimetres with Z up, `.obj` as it is with one unit as a centimetre. A model of a very different size is made to fit, and the studio says so.
 - Left out on purpose: cutting one solid out of another (it cannot be made reliable for every pair of shapes, and a wrong solid is worse than none); movement and animation; pictures on surfaces, except those a model brings; bending single points of a solid; packed models (Draco, meshopt), because their decoders are big programs of their own; the `.mtl` colours of `.obj` files, which are in a second file.
 
-### Slice 4: ink, and the whole app
-Ink: pen and highlighter with pressure, eraser, shapes, lasso, on a blank canvas in a page and on top of pictures (`data.ink`). Then: trash with restore, backup and restore, first run with a sample notebook, several windows polished, accessibility and contrast check of everything, scroll and cursor remembered, one running copy, packaging, README and pictures.
-- Contract it adds: block type `ink`; `<Name>.ink.json` (`{ "v": 1, "w", "h", "strokes": [...] }`) and `<Name>.ink.svg`.
-- Packaging: with the GNU toolchain the exe loads `WebView2Loader.dll` from its own folder. For one file, make a delay-load import library (`dlltool --output-delaylib`), carry the DLL inside the exe and load it at start, or build with the MSVC toolchain, which links it in. Use the `dist` profile.
-- Files: `features/ink`, `features/trash`, `features/backup`, `features/welcome`, `store/src/backup.rs`, `src-tauri`.
+### Slice 4: ink, and the whole app (done)
+Ink on a sheet in a page and over pictures. The search box, the shortcuts sheet, the trash, backup, the first minute with four sample pages, choosing the notes folder, one running copy, going on where you were, several windows, the keyboard and contrast pass, screens for when something breaks, the icon, the licences and one file to download.
+
+| Files | What |
+| --- | --- |
+| `ink/model.ts`, `draw.ts`, `file.ts` | The drawing as plain data, how a stroke looks, reading and writing. No screen needed |
+| `ink/state.ts`, `hands.ts`, `keys.ts`, `board.ts` | What is open and picked; what each movement does; the two canvases |
+| `ink/studio.tsx`, `room.tsx`, `block.tsx`, `open.ts` | What is seen |
+| `media/drawing.ts`, `studio-top.tsx` | `PageDrawing` and the bar at the top: what the ink and the 3D studio share, such as saving by itself, conflicts, and a page that moves or goes |
+| `features/trash`, `backup`, `welcome`, `about` | One panel each |
+
+- **For more over a picture** than ink: `pictureLayers` draws it on the page, `overPicture` (`media/over.ts`) names the file for full view, copies and exports, and `pictureTools` adds a button to the picture's bar.
+- Places on pages are kept for the last 200 pages, in `settings.more.places`. A page is held at its place while pictures load, until something else moves it.
+- The sample pages are ordinary pages in an ordinary notebook, and can be deleted. *First steps* in the search box makes them again.
+- Several windows: a page is open in one place at a time, ink and 3D work in a page's own window, and that window closes when its page goes to the trash.
+- **One file.** The exe carries Microsoft's small `WebView2Loader.dll` (`loader.rs`), writes it to the settings folder, checks it and loads it from there by its full path. The functions in `loader.rs` have the names that the rest asks for, so the exe needs nothing beside it. `npm run package` proves that: it reads the list of libraries out of the exe, and starts it alone in an empty folder.
+- The `dist` profile unwinds instead of aborting: a mistake in one command must not take the window with it.
+- Left out on purpose: backups that are made by themselves (see "A backup"); moving the notes to another folder from inside the app; patterns for ink such as reading handwriting; a signed exe, because the certificate is the owner's to get.
+- Not tried on real things: a real pen or touch screen, a screen reader, more than one monitor, display scaling other than 100 %, a PC without WebView2, and another PC.
 
 ## 11. Commands
 
@@ -380,6 +459,13 @@ npm run build               web part, then the exe in src-tauri/target/release
 npm run test:e2e            tests in the real window
 npm run shots               pictures of every main screen, no window needed
 npm run shots -- --real     the real window over a slide, and the see-through check
+npm run shots -- --audit    also names, contrast and sizes on every screen
+npm run shots -- --strong   the same screens with a contrast theme
+npm run licences            write LICENCES.txt again after a package changed
+npm run package             package/SciFiNotes.exe, the one file to download, checked and started once
+node tools/welcome.mjs      the files of the first pages; node tools/icon.mjs the icon
 ```
 
-`CARGO_TARGET_DIR` moves the Rust build folder, `CARGO_BUILD_JOBS` limits it, and `SCIFI_SCRATCH` is where tests put their throwaway folders. The app itself reads `SCIFINOTES_HOME` (notes) and `SCIFINOTES_SETTINGS` (settings and WebView2 data); `SCIFINOTES_NO_FOCUS=1` opens it without taking the keyboard, and `SCIFINOTES_SAVE_TO=<folder>` answers the export dialog, for tests.
+`CARGO_TARGET_DIR` moves the Rust build folder, `CARGO_BUILD_JOBS` limits it, and `SCIFI_SCRATCH` is where tests put their throwaway folders. The app itself reads `SCIFINOTES_HOME` (notes) and `SCIFINOTES_SETTINGS` (settings and WebView2 data); `SCIFINOTES_NO_FOCUS=1` opens it without taking the keyboard, `SCIFINOTES_SAVE_TO=<folder>` answers the export and new-backup dialogs, and `SCIFINOTES_OPEN=<path>` the ones for a backup or folder that is there already, for tests. `SCIFINOTES_EXE` lets the tests drive another exe, such as the packaged one, and `SCIFI_PACKAGE` is where that one goes. The app sets `SCIFINOTES_AFTER` itself for the copy that takes its place.
+
+The version is in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`. `npm run package` stops when they differ.

@@ -2,16 +2,19 @@
 //
 //   npm run shots                  the built interface over a drawn slide, headless: nothing opens on the screen
 //   npm run shots -- --real        the real window over a real slide, plus the check that the glass is see-through
+//   npm run shots -- --strong      as Windows shows them with a contrast theme
+//   npm run shots -- --audit       also names of controls, contrast and sizes on each screen (tools/audit.mjs)
 //   npm run shots -- [--real] ghost,film   only the pictures whose name contains one of these
 //
 // They are saved in shots/ (or SCIFI_SHOTS). All notes in them are made up (src/dev/sample.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { audit } from './audit.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = process.env.SCIFI_SHOTS ?? path.join(repo, 'shots');
-const real = process.argv.includes('--real'), only = process.argv.slice(2).find((a) => !a.startsWith('--'))?.split(',');
+const real = process.argv.includes('--real'), checking = process.argv.includes('--audit'), strong = process.argv.includes('--strong'), only = process.argv.slice(2).find((a) => !a.startsWith('--'))?.split(',');
 fs.mkdirSync(out, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -81,7 +84,16 @@ const sketch = async (p) => {
 };
 const doneInk = async (p) => { await p.getByRole('button', { name: 'Done' }).click(); await p.waitForSelector('.studio', { state: 'detached' }); await sleep(600); };
 
-/** name, width, height, look, opacity, slide, what to do first. A new screen gets a line here. */
+/** The trash with things in it: a page with files, a plain page, and a section. */
+const trash = async (p) => {
+  await page(p, LAB); await run(p, 'move this page to the trash'); await p.locator('.toast').getByRole('button', { name: 'Dismiss' }).click();
+  await page(p, 'Doppler effect'); await run(p, 'move this page to the trash');
+  await p.keyboard.press('Control+Shift+Delete'); await p.waitForSelector('.is-split .hit'); await sleep(500);
+};
+const backup = (more) => async (p) => { await p.keyboard.press('Control+Shift+B'); await more?.(p); await sleep(500); };
+const first = (kind) => async (p) => { await p.goto(`${p.url()}&first=${kind}`); await p.waitForSelector('.is-welcome'); await sleep(400); };
+
+/** name, width, height, look, opacity, slide, what to do first. A new screen gets a line here. `first`: not with --real. */
 const SCREENS = [
   ['dark', 1160, 740, 'dark', 88, 'light'],
   ['glass', 1160, 740, 'glass', 72, 'light', (p) => page(p, RICH)],
@@ -93,6 +105,24 @@ const SCREENS = [
   ['small-drawer', 460, 560, 'dark', 88, 'light', (p) => p.getByRole('button', { name: /Show or hide/ }).click()],
   ['smallest', 360, 320, 'glass', 72, 'light'],
   ['palette', 1160, 740, 'dark', 88, 'light', async (p) => { await p.keyboard.press('Control+k'); await p.keyboard.type('wa'); }],
+  ['palette-start', 1160, 740, 'glass', 72, 'light', async (p) => { await run(p, 'bigger'); await run(p, 'smaller'); await p.keyboard.press('Control+k'); }],
+  ['palette-small', 460, 560, 'dark', 88, 'light', async (p) => { await p.keyboard.press('Control+k'); await p.keyboard.type('pa'); }],
+  ['trash', 1160, 740, 'dark', 88, 'light', trash],
+  ['trash-glass', 900, 700, 'glass', 72, 'light', async (p) => { await trash(p); await p.keyboard.press('ArrowDown'); await sleep(300); }],
+  ['trash-small', 460, 560, 'dark', 88, 'light', trash],
+  ['trash-question', 900, 700, 'glass', 72, 'light', async (p) => { await trash(p); await p.getByRole('button', { name: 'Delete for good' }).click(); }],
+  ['trash-empty', 900, 700, 'dark', 88, 'light', (p) => p.keyboard.press('Control+Shift+Delete')],
+  ['backup', 900, 700, 'glass', 72, 'light', backup()],
+  ['backup-made', 900, 700, 'dark', 88, 'light', backup(async (p) => { await p.getByRole('button', { name: 'Back up now' }).click(); await p.getByText('It was read back').waitFor(); })],
+  ['backup-pick', 900, 700, 'glass', 72, 'light', backup(async (p) => { await p.getByRole('button', { name: 'Back up now' }).click(); await p.getByRole('button', { name: 'Done' }).click(); await p.keyboard.press('Control+Shift+B'); await p.getByRole('button', { name: 'Bring notes back' }).click(); await p.waitForSelector('.picks'); })],
+  ['backup-small', 360, 320, 'dark', 88, 'light', backup()],
+  ['first', 1160, 740, 'dark', 88, 'light', first('new')],
+  ['first-glass', 1160, 740, 'glass', 72, 'light', first('new')],
+  ['first-old', 900, 700, 'dark', 88, 'light', first('upgrade')],
+  ['first-small', 460, 560, 'glass', 72, 'light', first('new')],
+  ['first-smallest', 360, 320, 'dark', 88, 'light', first('new')],
+  ['settings-small', 460, 560, 'dark', 88, 'light', (p) => p.keyboard.press('Control+,')],
+  ['shortcuts-small', 460, 560, 'glass', 72, 'light', async (p) => { await p.keyboard.press('F1'); await p.keyboard.type('ctrl'); }],
   ['settings', 900, 700, 'glass', 72, 'light', (p) => p.keyboard.press('Control+,')],
   ['shortcuts', 1160, 740, 'dark', 88, 'light', (p) => p.keyboard.press('F1')],
   ['menu', 1160, 740, 'glass', 72, 'light', (p) => p.locator('.row.is-section', { hasText: 'Waves' }).click({ button: 'right' })],
@@ -171,7 +201,7 @@ const SCREENS = [
   ['ink-over', 900, 700, 'dark', 88, 'light', async (p) => { await film_(p); await block(p, 'image').nth(1).scrollIntoViewIfNeeded(); await sleep(400); await block(p, 'image').nth(1).locator('img').click(); await p.getByRole('button', { name: 'Draw on it' }).click(); await p.waitForSelector('.ink-sheet img'); await sleep(400); await p.keyboard.press('4'); await line(p, curve(40, (t) => [560 + 90 * Math.cos(t * 6.6), 180 + 60 * Math.sin(t * 6.6)])); await sleep(300); }],
   ['naming', 820, 620, 'dark', 88, 'light', (p) => p.keyboard.press('Control+n')],
   ['empty', 1160, 740, 'dark', 88, 'light', (p) => p.keyboard.press('Control+w')],
-].filter(([name]) => !only || only.some((o) => name.includes(o)));
+].filter(([name]) => (!only || only.some((o) => name.includes(o))) && !(real && name.startsWith('first')));
 
 /** The film, the sound and the drawings of the sample page, made once. */
 const { sampleFiles } = await import('./film.ts');
@@ -192,7 +222,7 @@ async function headless() {
   const slide = (dark) => `<style>body{margin:0;background:${dark ? '#0c1016' : '#fff'};color:${dark ? '#ebf0f4' : '#111418'};font:600 58px 'Segoe UI'}p{margin:60px 40px 0}small{font:300 27px 'Segoe UI';position:fixed;left:40px;bottom:34px}</style>
     <p>Waves &amp; Oscillations</p><svg width="1400" height="420"><path fill="none" stroke="#c2410c" stroke-width="9" d="M${Array.from({ length: 350 }, (_, i) => `${i * 4} ${210 + 150 * Math.exp(-i / 200) * Math.sin(i / 16)}`).join('L')}"/></svg><small>Every oscillation loses a little energy each cycle</small>`;
   for (const [name, width, height, look, opacity, behind, act] of SCREENS) {
-    const ctx = await browser.newContext({ viewport: { width, height } });
+    const ctx = await browser.newContext({ viewport: { width, height }, ...(strong ? { forcedColors: 'active', contrast: 'more', reducedMotion: 'reduce', colorScheme: 'dark' } : {}) });
     const p = await ctx.newPage();
     await p.addInitScript((f) => { window.sampleFiles = f; }, files);
     listen(p, name);
@@ -200,6 +230,7 @@ async function headless() {
     await p.waitForSelector('.shell');
     await act?.(p);
     await sleep(400);
+    if (checking) for (const w of await p.evaluate(audit, behind === 'dark' ? [12, 16, 22] : [255, 255, 255])) problems.push(`${name}: ${w}`);
     const front = await p.screenshot({ omitBackground: true });
     const q = await ctx.newPage();
     await q.setContent(slide(behind === 'dark'));
@@ -257,7 +288,8 @@ async function inWindow() {
     await notes(home);
     const back = await slide([X + EDGE, Y, w, h], behind);
     // Pinned, so it opens above the slide.
-    const run = await launch({ home, settings: { look, opacity, pinned: true, bounds: { x: X, y: Y, w, h } } });
+    const kept = throwaway('backup'), d = new Date(), zip = `Sci-fi Notes ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.zip`;
+    const run = await launch({ home, env: { SCIFINOTES_SAVE_TO: kept, SCIFINOTES_OPEN: path.join(kept, zip) }, settings: { look, opacity, pinned: true, bounds: { x: X, y: Y, w, h } } });
     try {
       listen(run.page, name);
       await act?.(run.page);

@@ -1,12 +1,12 @@
 // The 3D studio in the real window: drawn with real mouse movements, saved to real files, and read back.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { throwaway } from '../../tools/launch.mjs';
 import { EXAMPLES } from '../../src/features/studio3d/examples';
 import { readScene, writeScene } from '../../src/features/studio3d/file';
 import { EMPTY, insert, room, type Scene, type Shape, type Sketch } from '../../src/features/studio3d/model';
-import { act, files, make, open, peek, png, put, read, SMALL, snap, start, state, words } from './help';
+import { act, files, make, open, peek, png, put, read, SMALL, snap, start, state, test, words } from './help';
 
 const DIR = 'Physics/Waves', HERE = { ...SMALL, section: DIR };
 const shelf = (more: Record<string, string | Buffer> = {}) => put(throwaway('notes'), { [`${DIR}/Doppler.txt`]: 'pitch\n', ...more });

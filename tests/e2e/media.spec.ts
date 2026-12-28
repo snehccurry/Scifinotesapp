@@ -1,12 +1,12 @@
 // Pictures, videos and sounds in the real window. Every file here is made by code. The microphone is a pretend one,
 // and no window of this PC is ever captured.
-import { chromium, expect, test, type Locator, type Page } from '@playwright/test';
+import { chromium, expect, type Locator, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { throwaway } from '../../tools/launch.mjs';
 import { COLOURS, film, tune } from '../../tools/film';
-import { act, files, make, open, peek, png, put, read, section, SMALL, snap, start, state, words } from './help';
+import { act, files, make, open, peek, png, put, read, section, SMALL, snap, start, state, test, words } from './help';
 
 const DIR = 'Physics/Waves', HERE = { ...SMALL, section: DIR };
 const shelf = (more: Record<string, string | Buffer> = {}) => put(throwaway('notes'), { [`${DIR}/Doppler.txt`]: 'pitch\n', 'Physics/Optics/Lenses.txt': '', ...more });

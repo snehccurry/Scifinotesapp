@@ -257,4 +257,4 @@ circle.g-hit { fill: transparent; stroke: none; }
 .scene-tip { position: absolute; left: var(--s2); bottom: var(--s2); padding: 3px 7px; font-size: var(--t-sm); color: var(--text); background: rgb(var(--raise) / 0.92); border-radius: var(--r1); text-shadow: none; pointer-events: none; animation: tip-away 0.4s 5s both; }
 .scene-live:active ~ .scene-tip { opacity: 0; }
 @keyframes tip-away { to { opacity: 0; } }
-@media (forced-colors: active) { .studio-tools button[aria-pressed="true"], .seg button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+@media (prefers-contrast: more) { .is-ink .studio-stage, .ink-sheet[data-paper="clear"] { background-color: rgb(var(--bg)); } }

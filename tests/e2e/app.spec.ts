@@ -1,10 +1,10 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { throwaway } from '../../tools/launch.mjs';
 import { contract } from '../../src/storage/contract';
 import { TauriStorage } from '../../src/storage/tauri';
-import { files, invokeIn, oldNotes, peek, read, SMALL, start, type Running } from './help';
+import { files, invokeIn, oldNotes, peek, read, SMALL, start, type Running, test } from './help';
 
 let run: Running;
 
@@ -40,13 +40,13 @@ test('the real folder keeps the same promises as the test double', async () => {
 test('makes, names, moves to trash and brings back a page', async () => {
   run = await start({ settings: SMALL });
   const { page } = run;
-  await expect(page.getByRole('tab', { name: 'Welcome' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No notebooks yet' })).toBeVisible();
   await page.keyboard.press('Control+n');
   await expect(page.getByRole('textbox', { name: 'Page title' }).filter({ visible: true })).toBeFocused();
   await page.keyboard.type('Plan: part 1?');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Buy string');
-  const dir = 'My notebook/Quick notes/Plan part 1';
+  const dir = 'My notebook/Notes/Plan part 1';
   await expect.poll(() => peek(`${dir}/page.md`)).toBe('Buy string\n');
   await expect(page.locator('.row.is-page', { hasText: 'Plan: part 1?' })).toBeVisible();
   await page.locator('.row.is-page', { hasText: 'Plan: part 1?' }).focus();

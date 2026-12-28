@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Dialog } from '../../app/Dialog';
 import { Icon } from '../../app/Icon';
+import { Progress } from '../../app/Progress';
 import type { App } from '../../core/app';
 import { depthOf, parentOf } from '../../core/names';
 import type { Ref } from '../../storage/types';
@@ -10,15 +11,6 @@ import { importPlan, picked, type ImportResult } from './import';
 import { planImport, type Incoming, type Plan } from './plan';
 
 const pages = (n: number) => (n === 1 ? '1 page' : `${n} pages`);
-
-function Progress({ done, of, name }: { done: number; of: number; name: string }) {
-  return (
-    <div class="progress">
-      <progress value={done} max={Math.max(1, of)} aria-label={name} style={{ '--fill': `${(done / Math.max(1, of)) * 100}%` }} />
-      <p><span>{name}</span><small>{done} of {of}</small></p>
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------- import ---
 

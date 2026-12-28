@@ -91,6 +91,16 @@ pub fn focus_page(app: &AppHandle, page: &str) -> bool {
     true
 }
 
+/// Somebody started the app again. False when it is closing: then the new copy takes over.
+pub fn to_front(app: &AppHandle) -> bool {
+    let closing = app.state::<App>().quitting.load(Ordering::Relaxed);
+    let Some(w) = app.get_webview_window(MAIN).filter(|_| !closing) else { return false };
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_focus();
+    true
+}
+
 /// Page windows keep showing the same page after it, its section or its notebook is renamed or moved.
 pub fn follow(app: &AppHandle, from: &str, to: &str) {
     if from == to {

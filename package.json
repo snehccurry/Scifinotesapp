@@ -1,7 +1,7 @@
 {
   "name": "scifi-notes",
   "private": true,
-  "version": "2.0.0-dev.1",
+  "version": "2.0.0",
   "license": "MIT",
   "type": "module",
   "description": "A see-through notebook that floats over whatever you're watching.",
@@ -14,7 +14,9 @@
     "build": "npm run build:web && npm run build:exe",
     "test:store": "cargo test --manifest-path src-tauri/Cargo.toml -p scifi-store -- --test-threads=2",
     "test:e2e": "playwright test",
-    "shots": "node tools/shots.mjs"
+    "shots": "node tools/shots.mjs",
+    "licences": "node tools/licences.mjs",
+    "package": "node tools/package.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "6.11.2",

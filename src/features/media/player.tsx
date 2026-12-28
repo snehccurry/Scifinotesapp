@@ -46,7 +46,7 @@ function loudness(app: App) {
 }
 function setLoud(app: App, v: { level: number; muted: boolean }) {
   loud.value = v;
-  app.set({ more: { ...app.settings.value.more, media: { ...(app.settings.value.more.media as object), ...v } } });
+  app.note('media', { ...(app.settings.value.more.media as object), ...v });
 }
 
 /** The picture a video shows now, at its own size. After a jump it waits until that moment is there. */

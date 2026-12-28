@@ -1,11 +1,11 @@
 // The promise that no word is lost, in the real window: a killed app, a folder that cannot be written, another
 // program on the same files, two windows, odd names and very many pages.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { throwaway } from '../../tools/launch.mjs';
-import { act, files, make, open, past, peek, put, read, row, section, SMALL, snap, start, state, title, words } from './help';
+import { act, files, make, open, past, peek, put, read, row, section, SMALL, snap, start, state, test, title, words } from './help';
 
 const shelf = () => put(throwaway('notes'), {
   'N/S/Rich/page.md': 'First words.\n',

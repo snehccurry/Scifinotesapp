@@ -88,10 +88,3 @@ export function keepIn(v: View, size: { w: number; h: number }, box: { w: number
   const x = room(size.w, box.w), y = room(size.h, box.h);
   return { zoom: v.zoom, x: clamp(v.x, -x, x) || 0, y: clamp(v.y, -y, y) || 0 };
 }
-
-/** 640 KB, 12.4 MB. */
-export function bytes(n: number): string {
-  if (n < 1e3) return `${n} B`;
-  const [v, u] = n < 1e6 ? [n / 1e3, 'KB'] : n < 1e9 ? [n / 1e6, 'MB'] : [n / 1e9, 'GB'];
-  return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${u}`;
-}

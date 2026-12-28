@@ -34,6 +34,11 @@ export const DEFAULTS: Settings = {
   motion: 'system', sidebar: true, leftWidth: 220, midWidth: 220, section: null, tabs: [], active: null, windows: [], bounds: null, more: {},
 };
 
+/** A change put over the settings. In `more` each name stands for itself, so two windows never undo each other's. */
+export function changed<T extends Partial<Settings>>(s: T, patch: Partial<Settings>): T {
+  return { ...s, ...patch, ...(patch.more ? { more: { ...s.more, ...patch.more } } : {}) };
+}
+
 export const OPACITY_MIN = 15;
 export const clampOpacity = (v: number) => Math.max(OPACITY_MIN, Math.min(100, Math.round(v)));
 export const clampText = (v: number) => Math.max(11, Math.min(48, Math.round(v)));

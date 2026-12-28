@@ -6,6 +6,7 @@ import { plainEditor } from '../editor/plain/plain';
 import { richEditor } from '../editor/rich/rich';
 import type { PageEditor } from '../editor/types';
 import { Icon } from './Icon';
+import { goBackTo, keepPlace, placesOf } from './places';
 import { slots } from './slots';
 
 /** The editor of each open tab, for features that work on the page in front. */
@@ -26,7 +27,7 @@ function SaveMark({ state }: { state: SaveState }) {
 
 export function PageView({ app, tab }: { app: App; tab: Tab }) {
   const { session } = tab, here = app.activeKey.value === tab.key;
-  const host = useRef<HTMLDivElement>(null), title = useRef<HTMLTextAreaElement>(null);
+  const host = useRef<HTMLDivElement>(null), scroll = useRef<HTMLDivElement>(null), title = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<PageEditor | undefined>(undefined);
   const [seen, setSeen] = useState(here); // editors are made when their tab is first looked at
   useLayoutEffect(() => { if (here) setSeen(true); }, [here]);
@@ -36,7 +37,7 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
     if (!seen || !host.current) return;
     const make = session.format === 'md' ? richEditor : plainEditor;
     const ed = make({
-      text: session.text,
+      text: session.words,
       label: 'Page text',
       page: {
         ref: () => session.ref,
@@ -51,8 +52,18 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
     editor.current = ed;
     editors.set(tab.key, ed);
     editorsChanged.value++;
-    return () => { editors.delete(tab.key); ed.destroy(); editorsChanged.value++; };
+    const was = placesOf(app)[session.ref], stop = was && typeof ResizeObserver !== 'undefined' ? goBackTo(scroll.current!, scroll.current!.firstElementChild as HTMLElement, ed, was) : undefined;
+    return () => { stop?.(); note(); editors.delete(tab.key); ed.destroy(); editorsChanged.value++; };
   }, [seen, session]);
+  // Where the reader is, noted when the page is left and when the window is closed or loses the focus.
+  const top = useRef(0);
+  const note = () => { if (editor.current) keepPlace(app, session.ref, [Math.round(top.current), editor.current.cursor()]); };
+  useEffect(() => {
+    if (!here) return;
+    addEventListener('blur', note);
+    app.leaving.add(note);
+    return () => { removeEventListener('blur', note); app.leaving.delete(note); note(); };
+  }, [here, session]);
 
   // Another app may have changed the page: look when the window is used again, and now and then while it is seen.
   useEffect(() => {
@@ -122,7 +133,7 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
         </div>
       )}
       {here && slots.pageBars.map((b) => <b.view key={b.id} app={app} tab={tab} />)}
-      <div class="page-scroll">
+      <div class="page-scroll" ref={scroll} onScroll={(e) => { top.current = e.currentTarget.scrollTop; }}>
         <div class="page-column">
           <textarea ref={title} class="page-title" rows={1} aria-label="Page title" maxLength={200} spellcheck={false} defaultValue={shown} onInput={fit} onBlur={() => void rename()}
             onKeyDown={(e) => {

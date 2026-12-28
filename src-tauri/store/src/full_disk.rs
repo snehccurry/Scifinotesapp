@@ -97,3 +97,37 @@ fn an_export_that_does_not_fit_leaves_nothing() {
         fs::remove_dir_all(d).unwrap();
     }
 }
+
+#[test]
+fn a_backup_that_does_not_fit_leaves_nothing_either_way() {
+    let (dir, out) = (folder("backup"), folder("backup-out"));
+    let s = Store::open(&dir).unwrap();
+    let nb = s.create_notebook("N").unwrap();
+    let sec = s.create_section(&nb, "S").unwrap();
+    let mut x = 1u64;
+    let noise: String = std::iter::repeat_with(|| {
+        x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        char::from(b'a' + ((x >> 40) % 26) as u8)
+    })
+    .take(60_000)
+    .collect();
+    s.create_page(&sec, "A", Kind::Rich, &noise).unwrap();
+    let (to, p) = (out.join("b.zip"), crate::backup::Progress::default());
+    let before = all(&dir);
+    for room in [0, 10, 20_000] {
+        space(Some(room));
+        full(s.backup(&to, "test", 0, &p));
+        space(None);
+        assert!(all(&out).is_empty());
+    }
+    s.backup(&to, "test", 0, &p).unwrap();
+    for room in [0, 10, 30_000] {
+        space(Some(room));
+        full(s.bring_back(&to, &["N".into()], "backup", &p));
+        space(None);
+        assert_eq!(all(&dir), before);
+    }
+    assert_eq!(s.bring_back(&to, &["N".into()], "backup", &p).unwrap().notebooks.len(), 1);
+    fs::remove_dir_all(&dir).unwrap();
+    fs::remove_dir_all(&out).unwrap();
+}

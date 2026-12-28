@@ -167,6 +167,11 @@ export function richEditor(o: EditorOptions): RichEditor {
       view.dispatch(tr);
     },
 
+    cursor: () => editor.state.selection.head,
+    setCursor(at) {
+      const { doc, tr } = editor.state;
+      view.dispatch(quiet(tr).setSelection(TextSelection.near(doc.resolve(Math.max(0, Math.min(at, doc.content.size))))));
+    },
     selection() {
       const { from, to } = editor.state.selection;
       return editor.state.doc.textBetween(from, to, '\n', (n) => (n.type.name === 'hardBreak' ? '\n' : ''));

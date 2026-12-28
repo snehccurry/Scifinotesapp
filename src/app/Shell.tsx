@@ -3,6 +3,7 @@ import type { App } from '../core/app';
 import { run } from '../core/commands';
 import { Dialog } from './Dialog';
 import { drag } from './drag';
+import { PageGuard, PanelGuard } from './Guard';
 import { Emblem, Icon } from './Icon';
 import { MenuHost } from './Menu';
 import { PageView } from './PageView';
@@ -17,10 +18,10 @@ function Empty({ app }: { app: App }) {
   return (
     <div class="empty">
       <Emblem size={72} />
-      <h2>Nothing open</h2>
-      <p>Pick a page from your notebooks, or start a new one.</p>
-      <div><button type="button" class="solid" onClick={() => run('page.new')}>New page</button><button type="button" class="quiet" onClick={() => run('app.palette')}>Find a page</button></div>
-      {app.narrow.value && <button type="button" class="quiet" onClick={() => app.toggleSidebar()}>Show notebooks</button>}
+      <h2>{app.tree.value.length ? 'Nothing open' : 'No notebooks yet'}</h2>
+      <p>{app.tree.value.length ? 'Pick a page from your notebooks, or start a new one.' : 'Start a page, and its notebook is made with it.'}</p>
+      <div><button type="button" class="solid" onClick={() => run('page.new')}>New page</button>{app.tree.value.length ? <button type="button" class="quiet" onClick={() => run('app.palette')}>Find a page</button> : <button type="button" class="quiet" onClick={() => run('app.firstSteps')}>Show me around</button>}</div>
+      {app.narrow.value && app.tree.value.length > 0 && <button type="button" class="quiet" onClick={() => app.toggleSidebar()}>Show notebooks</button>}
     </div>
   );
 }
@@ -55,17 +56,19 @@ export function Shell({ app }: { app: App }) {
         {side && !narrow && <Splitter label="Width of pages" value={s.midWidth} onSet={(v) => app.set({ midWidth: v })} />}
         <main class="desk">
           {!alone && <Tabs app={app} />}
-          {app.tabs.value.map((t) => <PageView key={t.key} app={app} tab={t} />)}
+          {app.tabs.value.map((t) => <PageGuard key={t.key} app={app} tab={t}><PageView app={app} tab={t} /></PageGuard>)}
           {!app.tabs.value.length && !alone && <Empty app={app} />}
         </main>
       </div>
       {slots.overlays.map((V, i) => <V key={i} app={app} />)}
       {drag.value && <div class="drag-ghost" aria-hidden="true" style={{ left: `${drag.value.x + 12}px`, top: `${drag.value.y + 8}px` }}>{drag.value.label}</div>}
       <MenuHost />
-      {panel === 'palette' && <Palette app={app} />}
-      {panel === 'shortcuts' && <Shortcuts app={app} />}
-      {panel === 'settings' && <SettingsPanel app={app} />}
-      {Extra && <Extra app={app} />}
+      <PanelGuard app={app} name={panel ?? ''}>
+        {panel === 'palette' && <Palette app={app} />}
+        {panel === 'shortcuts' && <Shortcuts app={app} />}
+        {panel === 'settings' && <SettingsPanel app={app} />}
+        {Extra && <Extra app={app} />}
+      </PanelGuard>
       {q && (
         <Dialog title={q.title} onClose={() => q.answer(false)} focusInside>
           <p>{q.text}</p>

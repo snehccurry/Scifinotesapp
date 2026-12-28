@@ -73,6 +73,35 @@ pub fn message(text: &str) {
     unsafe { win::MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), 0x30) };
 }
 
+/// A question with Yes and No, for when there is no window yet.
+#[cfg(windows)]
+pub fn ask(text: &str) -> bool {
+    let (text, title) = (win::wide(text), win::wide("Sci-fi Notes"));
+    // SAFETY: as in `message`. 0x34 is a warning with Yes and No; 6 is Yes.
+    unsafe { win::MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), 0x34) == 6 }
+}
+
+/// Write down what went wrong inside the app, in a small file next to the settings. It goes nowhere else.
+pub fn note_problem(settings: &Path, what: &str) {
+    use std::io::Write;
+    let file = settings.join("problems.txt");
+    let big = std::fs::metadata(&file).is_ok_and(|m| m.len() > 100_000);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).write(true).append(!big).truncate(big).open(&file) {
+        let what: String = what.chars().take(2000).collect();
+        let _ = writeln!(f, "{} {} {}", scifi_store::time::stamp(scifi_store::files::now_ms()), env!("CARGO_PKG_VERSION"), what.trim());
+    }
+}
+
+/// Mistakes in the app's own Rust part end up there too.
+pub fn note_panics(settings: &Path) {
+    let dir = settings.to_path_buf();
+    std::panic::set_hook(Box::new(move |p| {
+        let what = p.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
+        let at = p.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+        note_problem(&dir, &format!("{at} {what}"));
+    }));
+}
+
 #[cfg(windows)]
 pub fn reveal(p: &Path) -> Result<()> {
     use std::os::windows::process::CommandExt;
@@ -91,6 +120,11 @@ pub fn open_media(p: &Path) -> Result<()> {
 #[cfg(not(windows))]
 pub fn message(text: &str) {
     eprintln!("{text}");
+}
+#[cfg(not(windows))]
+pub fn ask(text: &str) -> bool {
+    eprintln!("{text}");
+    false
 }
 #[cfg(not(windows))]
 pub fn reveal(_: &Path) -> Result<()> {

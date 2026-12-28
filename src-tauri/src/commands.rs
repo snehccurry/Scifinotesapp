@@ -6,7 +6,7 @@ use scifi_store::search::{Backlink, Query, Results, TagCount};
 use std::sync::atomic::Ordering;
 use crate::App;
 use scifi_store::store::{Kind, Moved, NotebookNode, PageDoc, PageMeta, Saved};
-use scifi_store::trash::TrashItem;
+use scifi_store::trash::{TrashItem, TrashLook};
 use scifi_store::{history::Version, history::VersionText, transfer::FileInfo, Result, Store, StoreError};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -27,13 +27,28 @@ impl App {
 pub struct Info {
     version: String,
     notes_folder: String,
-    first_run: bool,
+    /// `new` when there were no notes at all, `upgrade` when the first app's notes were found, else empty.
+    first: &'static str,
+    /// The notes are in the folder everybody starts with.
+    usual_folder: bool,
 }
 
 #[tauri::command(async)]
 pub fn app_info(app: AppHandle, s: S) -> Info {
     let folder = s.store().root().to_string_lossy().trim_start_matches(r"\\?\").to_string();
-    Info { version: app.package_info().version.to_string(), notes_folder: folder, first_run: s.first_run }
+    Info { version: app.package_info().version.to_string(), notes_folder: folder, first: s.first, usual_folder: s.settings().folder.is_none() }
+}
+
+/// Something went wrong in the interface: into `problems.txt` beside the settings, and nowhere else.
+#[tauri::command(async)]
+pub fn note_problem(s: S, what: &str) {
+    crate::system::note_problem(&s.settings_dir, what);
+}
+
+/// The first pages again, in a section of their own. Gives the first page.
+#[tauri::command(async)]
+pub fn welcome_pages(s: S, notebook: &str) -> Result<String> {
+    Ok(crate::welcome::pages(&mut s.store(), notebook)?.1)
 }
 
 #[tauri::command(async)]
@@ -47,8 +62,12 @@ pub fn settings_set(app: AppHandle, patch: Map<String, Value>) {
 }
 
 #[tauri::command(async)]
-pub fn tree(s: S) -> Vec<NotebookNode> {
-    s.store().tree()
+pub fn tree(s: S) -> Result<Vec<NotebookNode>> {
+    // Without this a drive that was pulled out would look like notes that are gone.
+    if !s.reader.root().is_dir() {
+        return Err(StoreError::io("Your notes folder can’t be reached. If it is on another drive, connect it again."));
+    }
+    Ok(s.store().tree())
 }
 #[tauri::command(async)]
 pub fn peek(s: S, pages: Vec<String>) -> Result<HashMap<String, String>> {
@@ -156,6 +175,10 @@ pub fn trash_list(s: S) -> Vec<TrashItem> {
     s.store().trash_list()
 }
 #[tauri::command(async)]
+pub fn trash_look(s: S, id: &str) -> Result<TrashLook> {
+    s.reader.trash_look(id)
+}
+#[tauri::command(async)]
 pub fn trash_restore(s: S, id: &str) -> Result<String> {
     s.store().trash_restore(id)
 }
@@ -226,7 +249,8 @@ pub fn import_cancel(s: S, id: &str) {
 /// Show something in File Explorer. Only things inside the notes folder can be named.
 #[tauri::command(async)]
 pub fn reveal(s: S, node: &str) -> Result<()> {
-    let p = s.store().path(node)?;
+    // Nothing named: the notes folder itself.
+    let p = if node.is_empty() { s.reader.root().to_path_buf() } else { s.reader.path(node)? };
     if !p.exists() {
         return Err(StoreError::missing("That is no longer there."));
     }

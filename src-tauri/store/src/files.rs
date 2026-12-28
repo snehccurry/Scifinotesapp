@@ -55,9 +55,24 @@ pub fn set_created(f: &File, when: SystemTime) {
     let _ = (f, when, FileTimes::new());
 }
 
+/// Both ages of a file: when it was made, and when it was last changed.
+pub fn set_times(f: &File, made: SystemTime, changed: SystemTime) {
+    let t = FileTimes::new().set_modified(changed);
+    #[cfg(windows)]
+    let t = std::os::windows::fs::FileTimesExt::set_created(t, made);
+    #[cfg(not(windows))]
+    let _ = made;
+    let _ = f.set_times(t);
+}
+
 /// Make a folder with this age.
 pub fn create_dir_at(path: &Path, when: SystemTime) -> std::io::Result<()> {
     fs::create_dir(path)?;
+    age_dir(path, when);
+    Ok(())
+}
+
+pub fn age_dir(path: &Path, when: SystemTime) {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
@@ -68,8 +83,7 @@ pub fn create_dir_at(path: &Path, when: SystemTime) -> std::io::Result<()> {
         }
     }
     #[cfg(not(windows))]
-    let _ = when;
-    Ok(())
+    let _ = (path, when);
 }
 
 pub fn temp_beside(path: &Path) -> PathBuf {

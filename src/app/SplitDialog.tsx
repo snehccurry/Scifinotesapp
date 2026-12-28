@@ -12,7 +12,7 @@ export function SplitDialog({ title, items, now, onPick, onEnter, onClose, empty
   onPick(key: string): void;
   onEnter(): void;
   onClose(): void;
-  empty: string;
+  empty: ComponentChildren;
   foot: ComponentChildren;
   children: ComponentChildren;
 }) {
@@ -28,8 +28,8 @@ export function SplitDialog({ title, items, now, onPick, onEnter, onClose, empty
     requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('[aria-selected=true]')?.focus());
   };
   return (
-    <Dialog title={title} onClose={onClose} class="is-split" focusInside={items.length > 0}>
-      {!items.length ? <p class="hint">{empty}</p> : (
+    <Dialog title={title} onClose={onClose} class={items.length ? 'is-split' : ''} focusInside={items.length > 0}>
+      {!items.length ? typeof empty === 'string' ? <p>{empty}</p> : empty : (
         <div class="split">
           <div class="split-list" ref={list} role="listbox" aria-label={title} onKeyDown={keys}>
             {items.map((x, i) => (

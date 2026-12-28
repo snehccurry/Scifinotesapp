@@ -1,5 +1,6 @@
 //! `http://media.localhost/<notebook>/<section>/<page>/files/<name>`: the only way pictures, sound and
 //! video reach the page. Read-only, one page's `files/` at a time, with byte ranges so video can seek.
+//! `/.trash/<id>/files/<name>` and `/.trash/<id>` are the same for things in the trash.
 
 use scifi_store::{kinds, Store};
 use std::io::{Read, Seek, SeekFrom};
@@ -23,13 +24,24 @@ pub fn unescape(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+#[derive(Debug, PartialEq)]
+enum Target {
+    Page(String, String),
+    Trash(String, Option<String>),
+}
+
 /// Split the address before decoding, so an escaped slash can never make a new path part.
-fn target(path: &str) -> Option<(String, String)> {
+fn target(path: &str) -> Option<Target> {
     let p: Vec<String> = path.trim_start_matches('/').split('/').map(unescape).collect::<Option<_>>()?;
-    if p.len() != 5 || p[3] != "files" || p.iter().any(|x| x.contains(['/', '\\'])) {
+    if p.iter().any(|x| x.contains(['/', '\\'])) {
         return None;
     }
-    Some((p[..3].join("/"), p[4].clone()))
+    match p.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [".trash", id] => Some(Target::Trash(id.into(), None)),
+        [".trash", id, "files", name] => Some(Target::Trash(id.into(), Some(name.into()))),
+        [n, s, page, "files", name] => Some(Target::Page([n, s, page].join("/"), name.into())),
+        _ => None,
+    }
 }
 
 fn range(h: Option<&str>, len: u64) -> Option<(u64, u64)> {
@@ -49,8 +61,11 @@ fn plain(code: StatusCode) -> Response<Vec<u8>> {
 }
 
 pub fn serve(store: &Store, origin: &str, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-    let Some((page, name)) = target(req.uri().path()) else { return plain(StatusCode::BAD_REQUEST) };
-    let path = store.file_path(&page, &name);
+    let path = match target(req.uri().path()) {
+        Some(Target::Page(page, name)) => store.file_path(&page, &name),
+        Some(Target::Trash(id, name)) => store.trash_file_path(&id, name.as_deref()),
+        None => return plain(StatusCode::BAD_REQUEST),
+    };
     let Ok(path) = path else { return plain(StatusCode::NOT_FOUND) };
     let Ok(mut f) = std::fs::File::open(&path) else { return plain(StatusCode::NOT_FOUND) };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
@@ -65,7 +80,7 @@ pub fn serve(store: &Store, origin: &str, req: &Request<Vec<u8>>) -> Response<Ve
             return plain(StatusCode::INTERNAL_SERVER_ERROR);
         }
     }
-    let mime = kinds::of(&name).map(|k| k.1).unwrap_or("application/octet-stream");
+    let mime = path.file_name().and_then(|n| n.to_str()).and_then(kinds::of).map(|k| k.1).unwrap_or("application/octet-stream");
     let mut r = Response::builder()
         .status(if asked.is_some() { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK })
         .header(header::CONTENT_TYPE, mime)
@@ -89,8 +104,10 @@ mod tests {
 
     #[test]
     fn addresses() {
-        assert_eq!(target("/Physics/Waves/My%20page/files/a%20b.png"), Some(("Physics/Waves/My page".into(), "a b.png".into())));
-        for bad in ["/a/b/c/page.md", "/a/b/c/.history/x.png", "/a/b%2F..%2Fc/d/files/x.png", "/a/b/c/files/..%5Cx.png", "/a/b/c/files/%zz.png", "/"] {
+        assert_eq!(target("/Physics/Waves/My%20page/files/a%20b.png"), Some(Target::Page("Physics/Waves/My page".into(), "a b.png".into())));
+        assert_eq!(target("/.trash/20260101-101010%20P/files/a.png"), Some(Target::Trash("20260101-101010 P".into(), Some("a.png".into()))));
+        assert_eq!(target("/.trash/20260101-101010%20a.png"), Some(Target::Trash("20260101-101010 a.png".into(), None)));
+        for bad in ["/a/b/c/page.md", "/a/b/c/.history/x.png", "/a/b%2F..%2Fc/d/files/x.png", "/a/b/c/files/..%5Cx.png", "/a/b/c/files/%zz.png", "/", "/.trash", "/.trash/x/page.md", "/.trash/..%2Fa/files/x.png"] {
             assert_eq!(target(bad), None, "{bad}");
         }
     }

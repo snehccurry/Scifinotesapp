@@ -4,6 +4,7 @@ target/
 test-results/
 playwright-report/
 shots/
+package/
 build/
 *.spec
 __pycache__/

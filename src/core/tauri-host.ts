@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { Ref } from '../storage/types';
-import type { AppInfo, Export, ExportKind, Host, Rescued, TreeChange } from './host';
+import type { AppInfo, BackupContents, BackupMade, BroughtBack, Export, ExportKind, Host, NewBackup, NotesFolder, OldBackup, Rescued, TreeChange } from './host';
 import type { Settings } from './settings';
 
 export class TauriHost implements Host {
@@ -49,6 +49,25 @@ export class TauriHost implements Host {
       reveal: () => invoke('export_reveal', { token }),
     };
   }
+  private backup = (token: string) => ({
+    progress: () => invoke<[number, number]>('backup_progress', { token }),
+    stop: () => invoke<void>('backup_stop', { token }),
+    reveal: () => invoke<void>('backup_reveal', { token }),
+  });
+  async pickBackup(name: string): Promise<NewBackup | null> {
+    const p = await invoke<{ token: string; place: string } | null>('backup_pick', { name });
+    if (!p) return null;
+    return { place: p.place, ...this.backup(p.token), make: () => invoke<BackupMade>('backup_make', { token: p.token, east: -new Date().getTimezoneOffset() }) };
+  }
+  async openBackup(): Promise<OldBackup | null> {
+    const p = await invoke<{ token: string; place: string; inside: BackupContents } | null>('backup_open');
+    if (!p) return null;
+    return { place: p.place, inside: p.inside, ...this.backup(p.token), bring: (names, mark) => invoke<BroughtBack>('backup_bring', { token: p.token, names, mark }) };
+  }
+  pickFolder() { return invoke<NotesFolder | null>('folder_pick'); }
+  useFolder(f: NotesFolder | null) { return invoke<void>('folder_use', { token: f?.token ?? null }); }
+  noteProblem(what: string) { return invoke<void>('note_problem', { what }); }
+  firstPages(notebook: Ref) { return invoke<Ref>('welcome_pages', { notebook }); }
   rescue = {
     put: (words: Omit<Rescued, 'at'>) => invoke<boolean>('rescue_put', { words }),
     drop: (key: string) => invoke<void>('rescue_drop', { key }),

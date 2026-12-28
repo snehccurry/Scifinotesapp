@@ -49,6 +49,7 @@ export class TauriStorage implements Storage {
   trash(node: Ref) { return this.call('trash', { node }); }
   trashFile(page: Ref, name: string) { return this.call('trash_file', { page, name }); }
   trashList() { return this.call('trash_list'); }
+  trashLook(id: string) { return this.call('trash_look', { id }); }
   trashRestore(id: string) { return this.call('trash_restore', { id }); }
   trashDelete(id: string) { return this.call('trash_delete', { id }); }
   search(q: SearchQuery) { return this.call('search', { q }); }
@@ -60,6 +61,10 @@ export class TauriStorage implements Storage {
 
   fileUrl(page: Ref, name: string) {
     return `http://media.localhost/${page.split('/').map(encodeURIComponent).join('/')}/files/${encodeURIComponent(name)}`;
+  }
+
+  trashUrl(id: string, name?: string) {
+    return `http://media.localhost/.trash/${encodeURIComponent(id)}${name ? `/files/${encodeURIComponent(name)}` : ''}`;
   }
 
   /** A file that arrives in pieces. `next` brings one, and says how much is there and how much there will be. */

@@ -346,6 +346,11 @@ impl Store {
         meta::save(&dir, &mut m)
     }
 
+    /// The same for a folder that was put in place as a whole.
+    pub(crate) fn put_card(&self, parent: &str, name: &str, card: Card) {
+        let _ = self.add(parent, name, card, None);
+    }
+
     fn card(title: &str, stem: &str) -> Card {
         let t = title.trim();
         Card { title: (!t.is_empty() && t != stem && t.chars().count() <= 200).then(|| t.to_string()), ..Default::default() }

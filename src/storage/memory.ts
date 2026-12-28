@@ -182,6 +182,17 @@ export class MemoryStorage implements Storage {
     return item;
   }
   async trashList() { return [...this.bin.values()].map((b) => b.item).reverse(); }
+  async trashLook(id: string) {
+    const b = this.bin.get(id);
+    if (!b) throw new StoreError('notFound', 'That is no longer in the trash.');
+    const pages = b.nodes.filter((n) => n.page), one = b.item.kind === 'page' ? pages[0].page! : null, title = (r: Ref) => b.nodes.find((n) => n.ref === r)?.title ?? lastOf(r);
+    const files = b.file ? [b.file] : pages.flatMap((n) => [...(n.page!.files?.values() ?? [])]);
+    const names = one || b.file ? [] : pages.map((n) => (b.item.kind === 'notebook' ? `${title(parentOf(n.ref))} / ${n.title}` : n.title));
+    return {
+      text: one?.text ?? null, format: one ? (one.kind === 'rich' ? 'md' as const : 'txt' as const) : '' as const, pages: names.slice(0, 200), pageCount: names.length, files: files.length,
+      size: files.reduce((n, f) => n + f.length, 0) + pages.reduce((n, p) => n + p.page!.text.length, 0),
+    };
+  }
   async trashRestore(id: string) {
     const b = this.bin.get(id);
     if (!b) throw new StoreError('notFound', 'That is no longer in the trash.');
@@ -289,8 +300,12 @@ export class MemoryStorage implements Storage {
     return f;
   }
   async files(page: Ref) { return [...this.rich(page).files].map(([n, b]) => this.info(n, b.length)).sort((a, b) => (a.name < b.name ? -1 : 1)); }
-  fileUrl(page: Ref, name: string) {
-    const bytes = this.nodes.get(page)?.page?.files.get(name);
+  fileUrl(page: Ref, name: string) { return this.url(name, this.nodes.get(page)?.page?.files.get(name)); }
+  trashUrl(id: string, name?: string) {
+    const b = this.bin.get(id);
+    return this.url(name ?? b?.item.title ?? '', name ? b?.nodes[0]?.page?.files.get(name) : b?.file);
+  }
+  private url(name: string, bytes?: Uint8Array) {
     if (!bytes) return 'about:blank#missing';
     if (!this.urls.has(bytes)) this.urls.set(bytes, URL.createObjectURL(new Blob([bytes as BlobPart], { type: this.info(name, 0).mime })));
     return this.urls.get(bytes)!;

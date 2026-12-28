@@ -100,8 +100,17 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 7px; height
 /* Only for screen readers */
 .for-readers { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
+/* A contrast theme of Windows takes all colours away. Colour that says something stays, and what is chosen gets a frame. */
 @media (forced-colors: active) {
   .row.is-here, .tab.is-here, .hit[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  :is([role="radio"], [aria-pressed]):is([aria-checked="true"], [aria-pressed="true"]), .choice input:checked + span, :is(.first-looks, .choices) label:has(:checked) { outline: 3px solid Highlight; outline-offset: -3px; }
+  .swatch, .hue, .dot, .mood, .look, input[type="range"], input[role="switch"], .section-mark { forced-color-adjust: none; }
+  input[role="switch"] { background: Canvas; border-color: CanvasText; }
+  input[role="switch"]::after { background: CanvasText; }
+  input[role="switch"]:checked { background: Highlight; }
+  input[role="switch"]:checked::after { background: HighlightText; }
+  .solid { border: 1px solid ButtonText; }
+  .solid:disabled { border-color: GrayText; }
 }
 
 /* What goes on paper is drawn beside the app and only seen by the printer (features/exchange). */
@@ -114,6 +123,7 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 7px; height
 
 /* ----------------------------------------------- when something went wrong */
 .sorry { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: var(--s3); padding: var(--s5); text-align: center; background: rgb(var(--bg) / var(--a)); }
+.sorry.is-page { z-index: auto; background: none; }
 .sorry > .icon { color: var(--warm); }
 .sorry h2 { font: 400 22px/1.3 var(--font-title); color: var(--strong); }
 .sorry p { max-width: 44ch; line-height: 1.5; }

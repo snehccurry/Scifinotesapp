@@ -1,5 +1,5 @@
 // What the real-window tests share: the app on throwaway folders, one window at a time, and small files made by code.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -8,9 +8,20 @@ import type { Invoke } from '../../src/storage/tauri';
 
 export type Running = Awaited<ReturnType<typeof launch>>;
 let now: Running | undefined;
-test.afterEach(async () => { await now?.close(); now = undefined; });
-/** Start the app. It is closed after the test. */
-export const start = async (o: Parameters<typeof launch>[0] = {}) => (now = await launch(o));
+/** Playwright's test, and after each one the window is closed. (A hook in this file would count for the first spec only.) */
+export const test = base.extend<{ closing: void }>({
+  closing: [async ({}, use) => { await use(); await now?.close(); now = undefined; }, { auto: true }],
+});
+/** Start the app. It is closed after the test. `first`: stay on the panel that greets new people. */
+export const start = async (o: Parameters<typeof launch>[0] & { first?: boolean } = {}) => {
+  now = await launch(o);
+  if (!o.settings && !o.first) {
+    // Settings in the folder already mean that it is not the first time.
+    const hello = now.page.locator('.is-welcome');
+    if (await hello.waitFor({ timeout: 1500 }).then(() => true, () => false)) await hello.locator('.solid').click();
+  }
+  return now;
+};
 
 export const SMALL = { bounds: { x: 900, y: 420, w: 960, h: 640 } };
 

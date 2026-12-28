@@ -383,6 +383,10 @@ fn one_file_of_a_page_goes_to_the_trash_and_back() {
     let p = s.create_page(&sec, "P", Kind::Rich, "words").unwrap().r;
     s.write_file(&p, "film 1.mp4", b"film", false).unwrap();
     let i = s.trash_file(&p, "film 1.mp4").unwrap();
+    assert!(s.trash_file_path(&i.id, None).unwrap().is_file());
+    for (id, name) in [(i.id.as_str(), Some("film 1.mp4")), ("../Physics", None), ("nothing", None), (".origin.json", None)] {
+        assert!(s.trash_file_path(id, name).is_err(), "{id} {name:?}");
+    }
     assert_eq!((i.kind.as_str(), i.title.as_str(), i.from.as_str()), ("file", "film 1.mp4", "N/S/P/files/film 1.mp4"));
     assert!(s.files(&p).unwrap().is_empty());
     assert_eq!(s.trash_list().len(), 1);

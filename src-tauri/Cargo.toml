@@ -3,13 +3,14 @@ members = ["store"]
 
 [package]
 name = "scifi-notes"
-version = "2.0.0-dev.1"
+version = "2.0.0"
 edition = "2021"
 license = "MIT"
 description = "A see-through notebook that floats over whatever you're watching."
 
 [build-dependencies]
 tauri-build = { version = "=2.8.1", features = [] }
+serde_json = "1"
 
 [dependencies]
 scifi-store = { path = "store" }
@@ -44,4 +45,5 @@ inherits = "release"
 opt-level = "s"
 lto = "fat"
 codegen-units = 1
-panic = "abort"
+# Not "abort": a mistake in one command must not take the window, and the words in it, away.
+panic = "unwind"

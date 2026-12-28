@@ -25,9 +25,9 @@ pub struct Job {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Picked {
-    token: String,
+    pub token: String,
     /// The place as a person reads it.
-    place: String,
+    pub place: String,
 }
 
 impl App {

@@ -9,6 +9,7 @@ import type { App, Tab } from '../../core/app';
 import { keysOf, registerCommands } from '../../core/commands';
 import { around, lineDiff } from '../../core/diff';
 import { depthOf } from '../../core/names';
+import { clock, dayOf } from '../../core/say';
 import { plainToMarkdown } from '../../format/markdown';
 import type { Ref, Version, VersionText } from '../../storage/types';
 
@@ -17,12 +18,6 @@ export function openHistory(app: App, page: Ref) {
   of.value = page;
   app.panel.value = 'history';
 }
-
-const day = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }), clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
-const group = (at: number) => {
-  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
-  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : day.format(at);
-};
 
 /** Put an earlier text back. What is there now goes to the history first, so this can always be taken back. */
 export async function restore(app: App, tab: Tab, version: VersionText, title = 'The earlier version is back.') {
@@ -70,7 +65,7 @@ function HistoryPanel({ app }: { app: App }) {
   return (
     <SplitDialog title={`History of “${app.titleOf(page)}”`} onClose={close} now={now} onPick={setNow} onEnter={() => void back()}
       empty={bad || 'No earlier versions yet. While you write, the page before your changes is kept here every few minutes.'}
-      items={(list ?? []).map((v) => ({ key: v.id, title: clock.format(v.at), side: `${Math.max(0.1, Math.round(v.size / 102.4) / 10)} KB`, group: group(v.at) }))}
+      items={(list ?? []).map((v) => ({ key: v.id, title: clock(v.at), side: `${Math.max(0.1, Math.round(v.size / 102.4) / 10)} KB`, group: dayOf(v.at) }))}
       foot={<>
         <fieldset class="choice is-small"><legend class="for-readers">Show</legend>
           <div>{([['page', 'Page'], ['changes', 'What changed since']] as const).map(([v, t]) => <label key={v}><input type="radio" name="history-view" checked={view === v} onChange={() => setView(v)} /><span>{t}</span></label>)}</div>

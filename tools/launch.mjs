@@ -66,7 +66,7 @@ export async function launch(o = {}) {
   };
   const page = await window();
   return {
-    app, browser, context, page, home, config, window, exit,
+    app, browser, context, page, home, config, window, exit, port,
     /** Close it the way a person does, so saving on close is tested too. */
     async close() {
       if (!ended) await page.locator('.titlebar').getByRole('button', { name: 'Close', exact: true }).dispatchEvent('click', {}, { timeout: 5000 }).catch(() => {});

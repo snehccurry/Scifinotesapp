@@ -219,7 +219,7 @@ export class Studio {
   set(change: Partial<Scene>, what: string, key = '') { this.commit({ ...this.now, ...change }, this.picked.value, what, key); }
   keep(h: Partial<Habits>) {
     this.habits.value = { ...this.habits.value, ...h };
-    void this.app.set({ more: { ...this.app.settings.value.more, studio3d: this.habits.value } });
+    this.app.note('studio3d', this.habits.value);
   }
   one(): Found | null { const p = this.picked.value; return p.length === 1 ? find(this.scene.value, p[0]) : null; }
 

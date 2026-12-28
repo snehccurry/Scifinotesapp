@@ -1,11 +1,11 @@
 // Ink in the real window: drawn with real mouse movements, saved to real files, and read back.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { throwaway } from '../../tools/launch.mjs';
 import { readInk, writeInk } from '../../src/features/ink/file';
 import { add, EMPTY, stroke, strokesOf } from '../../src/features/ink/model';
-import { files, make, open, peek, png, put, read, SMALL, snap, start, state, title, words } from './help';
+import { files, make, open, peek, png, put, read, SMALL, snap, start, state, test, title, words } from './help';
 
 const DIR = 'Physics/Waves', HERE = { ...SMALL, section: DIR };
 const shelf = (more: Record<string, string | Buffer> = {}) => put(throwaway('notes'), { [`${DIR}/Doppler.txt`]: 'pitch\n', ...more });

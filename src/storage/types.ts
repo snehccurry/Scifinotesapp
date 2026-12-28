@@ -28,6 +28,17 @@ export interface Saved { rev: string; at: number; changed: boolean }
 export interface Moved { from: Ref; to: Ref }
 /** `file` is one picture, video or sound of a page; then `from` is `<page>/files/<name>`. */
 export interface TrashItem { id: string; title: string; kind: 'notebook' | 'section' | 'page' | 'file'; from: string; at: number }
+/** What is inside something in the trash. */
+export interface TrashLook {
+  /** The words of a page; null for everything else. */
+  text: string | null;
+  format: 'txt' | 'md' | '';
+  /** The pages of a section, or `Section / Page` for a notebook: the first 200 of `pageCount`. */
+  pages: string[];
+  pageCount: number;
+  files: number;
+  size: number;
+}
 export interface Version { id: string; at: number; size: number }
 export interface VersionText { text: string; format: 'txt' | 'md' }
 export type FileKind = 'image' | 'video' | 'audio' | 'model' | 'drawing' | 'text';
@@ -104,6 +115,8 @@ export interface Storage {
   /** One of a page's files. The words of the page are not changed. */
   trashFile(page: Ref, name: string): Promise<TrashItem>;
   trashList(): Promise<TrashItem[]>;
+  /** Look at something in the trash without bringing it back. */
+  trashLook(id: string): Promise<TrashLook>;
   /** Gives the place it has now. For a file that is its page. */
   trashRestore(id: string): Promise<Ref>;
   /** Deletes for good. Always ask first. */
@@ -121,6 +134,8 @@ export interface Storage {
   files(page: Ref): Promise<FileInfo[]>;
   /** Address of a page's file for <img>, <video> and fetch. Only works inside the app. */
   fileUrl(page: Ref, name: string): string;
+  /** The same for a page in the trash, or without `name` for a file that is there by itself. */
+  trashUrl(id: string, name?: string): string;
   /** Copy a dropped, pasted or picked file into the page, in pieces, with progress. Aborting leaves nothing behind. */
   addFile(page: Ref, file: Blob & { name?: string }, name: string, o?: AddFileOptions): Promise<FileInfo>;
   /** The same for a file that another page has, for blocks that are pasted on this one. */

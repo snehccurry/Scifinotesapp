@@ -1,5 +1,6 @@
 //! The notes folder. See docs/DESIGN.md, "On disk".
 
+pub mod backup;
 pub mod error;
 pub mod export;
 pub mod files;

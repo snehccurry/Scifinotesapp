@@ -86,6 +86,8 @@ export function plainEditor(o: EditorOptions): PlainEditor {
     undo: () => void undo(view),
     freshLinks: () => view.dispatch({ effects: marks.redrawLinks }),
 
+    cursor: () => view.state.selection.main.head,
+    setCursor: (at) => view.dispatch({ selection: { anchor: Math.max(0, Math.min(at, view.state.doc.length)) } }),
     selection: () => view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to),
     before() {
       const r = view.state.selection.main, line = view.state.doc.lineAt(r.head);

@@ -1,0 +1,15 @@
+This is a plain page: one simple text file that any program can open.
+
+Indenting works as in Python:
+    end a line with a colon and press Enter:
+        the next line starts one step further in
+    Backspace goes one step back
+
+• Ctrl+. turns a line into a bullet
+    • Tab goes in, Shift+Tab comes back out
+1. a number counts on by itself when you press Enter
+
+Ctrl+D writes the date and the time.
+Alt+Up and Alt+Down move the line you are on.
+
+New pages can hold pictures and drawings. For a plain one like this, press Ctrl+Alt+N.

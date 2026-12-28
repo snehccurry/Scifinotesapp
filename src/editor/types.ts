@@ -43,6 +43,11 @@ export interface PageEditor {
   /** Take the last step back. */
   undo(): void;
 
+  /** Where the cursor is, as a number that only this editor understands. */
+  cursor(): number;
+  /** Put the cursor there without scrolling and without taking the focus. A number that no longer fits is moved to the nearest place. */
+  setCursor(at: number): void;
+
   /** What is selected, as text. */
   selection(): string;
   /** Text from the start of the line to the cursor. Null when something is selected or the cursor is in code. */

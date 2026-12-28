@@ -42,6 +42,8 @@ pub struct Settings {
     pub active: Option<String>,
     pub windows: Vec<PageWindow>,
     pub bounds: Option<Bounds>,
+    /// The notes folder somebody picked. None is the usual one. Only ever written here in Rust.
+    pub folder: Option<String>,
     pub more: Map<String, Value>,
 }
 
@@ -65,6 +67,7 @@ impl Default for Settings {
             active: None,
             windows: vec![],
             bounds: None,
+            folder: None,
             more: Map::new(),
         }
     }
@@ -90,9 +93,13 @@ impl Settings {
         let mut all = serde_json::to_value(self).unwrap_or_default();
         if let Some(m) = all.as_object_mut() {
             for (k, v) in patch {
-                if m.contains_key(&k) && k != "windows" && k != "bounds" {
+                if m.contains_key(&k) && !["windows", "bounds", "folder"].contains(&k.as_str()) {
                     let mut next = m.clone();
-                    next.insert(k, v);
+                    match (k.as_str(), next.get_mut(&k), v) {
+                        // Each name in here belongs to one feature, and two windows may change different ones.
+                        ("more", Some(Value::Object(old)), Value::Object(new)) => old.extend(new),
+                        (_, _, v) => drop(next.insert(k, v)),
+                    }
                     // A value of the wrong type is dropped by itself, not with the rest.
                     if serde_json::from_value::<Settings>(Value::Object(next.clone())).is_ok() {
                         *m = next;
@@ -112,6 +119,18 @@ pub fn dir() -> PathBuf {
     base.join("SciFiNotes")
 }
 
+/// The same folder the first app uses, so its notebooks are simply there.
+pub fn usual_notes() -> PathBuf {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default();
+    home.join("Documents").join("SciFiNotes")
+}
+
+/// The notes folder somebody picked in the settings, if any.
+pub fn picked_notes(dir: &Path) -> Option<PathBuf> {
+    let all: Value = serde_json::from_slice(&std::fs::read(dir.join("settings.json")).ok()?).ok()?;
+    all.get("folder").and_then(Value::as_str).filter(|f| !f.trim().is_empty()).map(PathBuf::from)
+}
+
 pub fn load(dir: &Path, notes: &Path) -> Settings {
     match std::fs::read(dir.join("settings.json")) {
         Ok(b) => match serde_json::from_slice::<Value>(&b) {
@@ -119,6 +138,7 @@ pub fn load(dir: &Path, notes: &Path) -> Settings {
                 let mut s = Settings::default().merge(m.clone());
                 s.windows = m.get("windows").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
                 s.bounds = m.get("bounds").and_then(|v| serde_json::from_value(v.clone()).ok()).flatten();
+                s.folder = m.get("folder").and_then(Value::as_str).map(String::from);
                 s
             }
             _ => Settings::default(),
@@ -173,9 +193,16 @@ mod tests {
 
     #[test]
     fn a_bad_value_does_not_undo_the_others() {
-        let p = serde_json::json!({ "opacity": 3, "textSize": "big", "look": "glass", "unknown": 1, "bounds": { "x": 1 } });
+        let p = serde_json::json!({ "folder": "C:/elsewhere", "opacity": 3, "textSize": "big", "look": "glass", "unknown": 1, "bounds": { "x": 1 } });
         let s = Settings::default().merge(p.as_object().unwrap().clone());
-        assert_eq!((s.opacity, s.text_size, s.look.as_str(), s.bounds), (15.0, 16.0, "glass", None));
+        assert_eq!((s.opacity, s.text_size, s.look.as_str(), s.bounds, s.folder), (15.0, 16.0, "glass", None, None));
+    }
+
+    #[test]
+    fn small_things_of_features_stand_beside_each_other() {
+        let s = Settings::default().merge(serde_json::json!({ "more": { "a": 1, "b": 1 } }).as_object().unwrap().clone());
+        let s = s.merge(serde_json::json!({ "more": { "b": 2 } }).as_object().unwrap().clone());
+        assert_eq!(serde_json::to_value(&s.more).unwrap(), serde_json::json!({ "a": 1, "b": 2 }));
     }
 
     #[test]

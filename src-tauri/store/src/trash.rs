@@ -4,9 +4,10 @@
 use crate::error::{Result, StoreError};
 use crate::files;
 use crate::history;
+use crate::kinds;
 use crate::meta::{self, Card};
 use crate::names::*;
-use crate::store::{dirs, is_page, Store, FILES_DIR};
+use crate::store::{dirs, is_page, pages_of, Store, FILES_DIR, PAGE_FILE};
 use crate::time;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -37,6 +38,36 @@ pub struct TrashItem {
     pub from: String,
     /// Milliseconds. 0 when unknown: then `id` starts with the local time as `YYYYMMDD-HHMMSS`.
     pub at: u64,
+}
+
+/// What is inside something in the trash, to look at before it comes back or goes for good.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashLook {
+    /// The words of a page. None for everything else, or when they can't be read.
+    pub text: Option<String>,
+    pub format: String,
+    /// The pages of a section, or `Section / Page` for a notebook: the first 200.
+    pub pages: Vec<String>,
+    pub page_count: usize,
+    /// Pictures, videos and other files of the page or pages.
+    pub files: usize,
+    pub size: u64,
+}
+
+/// Files on the pages, and bytes of everything.
+fn weigh(p: &Path, in_files: bool, look: &mut TrashLook) {
+    let Ok(m) = p.symlink_metadata() else { return };
+    if m.is_dir() {
+        let name = p.file_name().unwrap_or_default();
+        let files = name == FILES_DIR;
+        for e in fs::read_dir(p).into_iter().flatten().flatten() {
+            weigh(&e.path(), files, look);
+        }
+    } else {
+        look.size += m.len();
+        look.files += in_files as usize;
+    }
 }
 
 fn with(p: &Path, suffix: &str) -> PathBuf {
@@ -81,6 +112,20 @@ impl Store {
             return Err(StoreError::missing("That is no longer in the trash."));
         }
         Ok(p)
+    }
+
+    /// A picture, video or sound in the trash, only to look at: one of a page's files, or without `name` the thing itself.
+    pub fn trash_file_path(&self, id: &str, name: Option<&str>) -> Result<PathBuf> {
+        let mut p = self.trashed(id)?;
+        if let Some(n) = name {
+            check_file_name(n)?;
+            p = p.join(FILES_DIR).join(n);
+        }
+        let shown = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| kinds::of(n).is_some());
+        match p.symlink_metadata() {
+            Ok(m) if m.is_file() && shown => Ok(p),
+            _ => Err(StoreError::missing("That is no longer in the trash.")),
+        }
     }
 
     pub fn trash(&self, r: &str) -> Result<TrashItem> {
@@ -168,6 +213,33 @@ impl Store {
             .collect();
         v.sort_by(|a, b| b.id.cmp(&a.id));
         v
+    }
+
+    /// Look at something without bringing it back.
+    pub fn trash_look(&self, id: &str) -> Result<TrashLook> {
+        let p = self.trashed(id)?;
+        let item = self.describe_trash(&p)?;
+        let mut look = TrashLook::default();
+        weigh(&p, false, &mut look);
+        match item.kind.as_str() {
+            "page" => {
+                let f = if p.is_dir() { p.join(PAGE_FILE) } else { p.clone() };
+                look.format = if p.is_dir() { "md" } else { "txt" }.into();
+                look.text = fs::read(f).ok().map(|b| files::decode(&b).0);
+            }
+            "section" => look.pages = pages_of("", &p).into_iter().map(|x| x.0.title).collect(),
+            "notebook" => {
+                let m = meta::load(&p);
+                for s in dirs(&p).into_iter().filter(|d| !is_page(&p.join(d))) {
+                    let title = m.title(&s, &s);
+                    look.pages.extend(pages_of("", &p.join(&s)).into_iter().map(|x| format!("{title} / {}", x.0.title)));
+                }
+            }
+            _ => look.files = 1,
+        }
+        look.page_count = look.pages.len();
+        look.pages.truncate(200);
+        Ok(look)
     }
 
     /// Put something back where it was, making the notebook or section again if it is gone. Never replaces anything.

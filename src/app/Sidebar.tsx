@@ -8,6 +8,7 @@ import { dropClass, nudge, startDrag, wasDragged } from './drag';
 import { Icon } from './Icon';
 import { showMenu, type MenuItem } from './Menu';
 import { NameField } from './NameField';
+import { editorOf } from './PageView';
 import { slots } from './slots';
 
 export const COLORS = ['cyan', 'violet', 'rose', 'amber', 'lime', 'sky'];
@@ -56,6 +57,8 @@ export function Notebooks({ app }: { app: App }) {
     ? <NameField value={n.title} label="Name" onDone={(v) => { app.renaming.value = null; if (v !== null) void app.rename(n.ref, v); }} />
     : <span class="row-title">{n.title}</span>;
   const tree = app.tree.value, here = app.section.value;
+  // Tab stops once in the list, on the section that is open. The arrow keys go on from there.
+  const home = here && tree.find((n) => n.sections.some((s) => s.ref === here)), stop = home ? (closed.value.has(home.ref) ? home.ref : here) : tree[0]?.ref;
   return (
     <nav class="notebooks" aria-label="Notebooks">
       <header><h2>Notebooks</h2><button type="button" class="tool" title="New notebook" aria-label="New notebook" onClick={() => void app.newNotebook()}><Icon name="plus" /></button></header>
@@ -69,7 +72,7 @@ export function Notebooks({ app }: { app: App }) {
           };
           return (
             <div key={nb.ref} role="group" aria-label={nb.title}>
-              <div class={`row is-notebook${dropClass(nb.ref)}`} data-row data-ref={nb.ref} role="button" tabIndex={0} aria-expanded={!shut} onClick={() => wasDragged() || flip()} onContextMenu={(e) => menu(e, nb)}
+              <div class={`row is-notebook${dropClass(nb.ref)}`} data-row data-ref={nb.ref} role="button" tabIndex={nb.ref === stop ? 0 : -1} aria-expanded={!shut} onClick={() => wasDragged() || flip()} onContextMenu={(e) => menu(e, nb)}
                 onPointerDown={(e) => app.renaming.value !== nb.ref && startDrag(app, e, nb.ref, nb.title)}
                 onKeyDown={(e) => {
                   if (e.target !== e.currentTarget) return;
@@ -79,7 +82,7 @@ export function Notebooks({ app }: { app: App }) {
                 <Icon name="chevron" size={12} />{title(nb)}
               </div>
               {!shut && nb.sections.map((s) => (
-                <div key={s.ref} class={`row is-section${s.ref === here ? ' is-here' : ''}${dropClass(s.ref)}`} data-row data-ref={s.ref} data-color={s.color ?? undefined} role="button" tabIndex={0} aria-current={s.ref === here || undefined}
+                <div key={s.ref} class={`row is-section${s.ref === here ? ' is-here' : ''}${dropClass(s.ref)}`} data-row data-ref={s.ref} data-color={s.color ?? undefined} role="button" tabIndex={s.ref === stop ? 0 : -1} aria-current={s.ref === here || undefined}
                   onClick={() => wasDragged() || app.showSection(s.ref)} onContextMenu={(e) => menu(e, s)}
                   onPointerDown={(e) => app.renaming.value !== s.ref && startDrag(app, e, s.ref, s.title)}
                   onKeyDown={(e) => {
@@ -139,7 +142,7 @@ export function Pages({ app }: { app: App }) {
     return () => o.disconnect();
   }, [seen]);
   useEffect(() => () => { clearTimeout(press.current.timer); clearTimeout(click.current); }, []);
-  const drawn = pages.slice(seen.from, seen.to);
+  const drawn = pages.slice(seen.from, seen.to), stop = drawn.some((p) => p.ref === open) ? open : drawn[0]?.ref;
   useEffect(() => { void app.peekAt(drawn.map((p) => p.ref)); }, [drawn.map((p) => p.ref).join('|'), app.tree.value]);
 
   const menu = (e: MouseEvent, p: PageMeta) => showMenu(e, p.title, [
@@ -187,6 +190,11 @@ export function Pages({ app }: { app: App }) {
     setSeen((s) => ({ ...s }));
   };
 
+  const openRow = async (r: Ref, newTab: boolean, goIn: boolean) => {
+    const tab = await app.openPage(r, { newTab });
+    if (tab && goIn) requestAnimationFrame(() => editorOf(tab)?.focus());
+  };
+
   const newMenu = (e: MouseEvent) => showMenu(e.currentTarget as HTMLElement, 'New', [
     { label: 'Page', icon: 'page', keys: keysOf('page.new'), run: () => void app.newPage('rich') },
     { label: 'Plain page', icon: 'plain', keys: keysOf('page.newPlain'), run: () => void app.newPage('plain') },
@@ -202,12 +210,13 @@ export function Pages({ app }: { app: App }) {
       <div class="rows" ref={list} onKeyDown={keys} onScroll={look} role="list" aria-label={sec ? `Pages in ${sec.title}` : 'Pages'}>
         {seen.from > 0 && <div style={{ height: `${Math.min(seen.from, pages.length) * ROW}px` }} />}
         {drawn.map((p, k) => (
-          <div key={p.ref} class={`row is-page${p.ref === open ? ' is-here' : ''}${dropClass(p.ref)}`} data-row data-i={seen.from + k} data-ref={p.ref} role="listitem" aria-posinset={seen.from + k + 1} aria-setsize={pages.length} tabIndex={0} aria-current={p.ref === open ? 'page' : undefined}
+          <div key={p.ref} class={`row is-page${p.ref === open ? ' is-here' : ''}${dropClass(p.ref)}`} data-row data-i={seen.from + k} data-ref={p.ref} role="listitem" aria-posinset={seen.from + k + 1} aria-setsize={pages.length} aria-label={p.kind === 'plain' ? `${p.title}, plain page` : p.title} tabIndex={p.ref === stop ? 0 : -1} aria-current={p.ref === open ? 'page' : undefined}
             onPointerDown={(e) => down(e, p)} onPointerUp={up} onPointerLeave={up} onPointerCancel={up}
             onClick={(e) => pick(e, p)} onAuxClick={(e) => { if (e.button === 1) void app.openPage(p.ref, { newTab: true }); }} onContextMenu={(e) => { up(); menu(e, p); }}
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget) return;
-              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void app.openPage(p.ref, { newTab: e.ctrlKey || app.settings.value.clickNewTab }); } else editKeys(app, p.ref, e);
+              // Enter goes on to the words. Space only shows the page, and the arrow keys go on in the list.
+              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openRow(p.ref, e.ctrlKey || app.settings.value.clickNewTab, e.key === 'Enter'); } else editKeys(app, p.ref, e);
             }}>
             <Icon name={p.kind === 'plain' ? 'plain' : 'page'} />
             <span class="row-words">

@@ -99,6 +99,8 @@ export const contract: ContractCase[] = [
     const p = await s.createPage(waves, 'P', 'plain', 'first');
     const item = await s.trash(p.ref);
     same([item.kind, item.title, item.from], ['page', 'P', p.ref], 'item');
+    const look = await s.trashLook(item.id);
+    same([look.text, look.format, look.files, look.size], ['first', 'txt', 0, 5], 'a look inside');
     await fails(s.readPage(p.ref), 'notFound', 'gone');
     await s.createPage(waves, 'P', 'plain', 'second');
     const back = await s.trashRestore(item.id);
@@ -106,11 +108,14 @@ export const contract: ContractCase[] = [
     same((await s.readPage(back)).text, 'first', 'words');
     const whole = await s.trash(nb);
     same((await s.tree()).some((n) => n.ref === nb), false, 'notebook gone');
+    const inside = await s.trashLook(whole.id);
+    same([inside.text, inside.pageCount, inside.pages.includes('Waves / P')], [null, 2, true], 'a look inside the notebook');
     same(await s.trashRestore(whole.id), nb, 'notebook back');
     same((await s.readPage(back)).text, 'first', 'pages back');
     const last = await s.trash(back);
     await s.trashDelete(last.id);
     await fails(s.trashRestore(last.id), 'notFound', 'deleted for good');
+    await fails(s.trashLook(last.id), 'notFound', 'nothing to look at');
   } },
   { name: 'a plain page can grow a folder and keep its .txt', async run(s) {
     const { waves } = await place(s);

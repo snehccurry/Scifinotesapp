@@ -4,7 +4,7 @@ import { depthOf, follow, isInside, lastOf, parentOf } from './names';
 import type { AppInfo, Host, Rescued, TreeChange } from './host';
 import { isPageLink, linkTo, pageAt } from './links';
 import { PageSession } from './session';
-import { clampOpacity, clampText, DEFAULTS, switchLook, type Settings } from './settings';
+import { changed, clampOpacity, clampText, DEFAULTS, switchLook, type Settings } from './settings';
 
 export interface Tab { key: number; session: PageSession }
 export interface Toast { id: number; text: string; tone?: 'bad'; action?: { label: string; run(): void } }
@@ -19,7 +19,7 @@ export class App {
 
   readonly tree = signal<NotebookNode[]>([]);
   readonly settings = signal<Settings>(DEFAULTS);
-  readonly info = signal<AppInfo>({ version: '', notesFolder: '', firstRun: false });
+  readonly info = signal<AppInfo>({ version: '', notesFolder: '', first: '', usualFolder: true });
   readonly section = signal<Ref | null>(null);
   readonly peeks = signal<Record<Ref, string>>({});
   readonly tabs = signal<Tab[]>([]);
@@ -37,6 +37,8 @@ export class App {
   quitting = false;
   /** Asked before the window goes away, such as while a video is still being copied. Answer false to stay. */
   readonly beforeClose: (() => Promise<boolean>)[] = [];
+  /** Called when the window is about to go, to note small things such as how far down a page is. */
+  readonly leaving = new Set<() => void>();
   /** Told when a page, section or notebook has a new place, for work that goes on after its tab was closed. */
   readonly onMoved: ((from: Ref, to: Ref) => void)[] = [];
   /** On a narrow window the notebooks slide over the page instead of sitting beside it. */
@@ -60,7 +62,7 @@ export class App {
     const [settings, info] = await Promise.all([this.host.loadSettings(), this.host.info(), this.reload()]);
     this.settings.value = settings;
     this.info.value = info;
-    this.host.onSettings((s) => (this.settings.value = s));
+    this.host.onSettings((s) => (this.settings.value = changed(s, this.waiting))); // what was just changed here is on its way
     this.host.onTree((c) => void this.hear(c));
     this.host.onClose(() => this.finish());
     void this.host.rescue.list().then((l) => { this.rescued.value = l; }, () => {});
@@ -88,6 +90,7 @@ export class App {
     // A stuck disk must never trap someone in the window.
     await Promise.race([Promise.all(this.tabs.value.map((t) => t.session.settle())), new Promise((r) => setTimeout(r, 4000))]);
     for (const t of this.tabs.value) if (t.session.dirty && !(await this.leaveUnsaved(t))) return false;
+    this.leaving.forEach((f) => f());
     clearTimeout(this.remembering);
     clearTimeout(this.saving);
     const last = { ...this.waiting, ...(this.host.page ? {} : this.place()) }; // also what was changed a moment ago
@@ -130,8 +133,19 @@ export class App {
     this.remembering = setTimeout(() => void this.host.saveSettings(this.place()), 400);
   }
 
+  /** The notebooks can't be read at the moment: said once, and what was on the screen stays there. */
+  private lost = false;
   async reload() {
-    const tree = await this.storage.tree();
+    let tree: NotebookNode[];
+    try {
+      tree = await this.storage.tree();
+    } catch (e) {
+      if (!this.info.value.version) throw e; // still starting: the window says why
+      if (!this.lost) this.tell(this.words(e), { tone: 'bad' });
+      this.lost = true;
+      return;
+    }
+    this.lost = false;
     batch(() => {
       this.tree.value = tree;
       this.changes.value++;
@@ -466,14 +480,18 @@ export class App {
 
   /** Shows at once, then saves. */
   set(patch: Partial<Settings>) {
-    this.settings.value = { ...this.settings.value, ...patch };
-    this.waiting = { ...this.waiting, ...patch };
+    this.settings.value = changed(this.settings.value, patch);
+    this.waiting = changed(this.waiting, patch);
     clearTimeout(this.saving);
     this.saving = setTimeout(() => {
       const p = this.waiting;
       this.waiting = {};
       void this.host.saveSettings(p);
     }, 120);
+  }
+  /** Something small a feature wants to find again next time, under a name of its own. */
+  note(name: string, value: unknown) {
+    this.set({ more: { [name]: value } });
   }
   private waiting: Partial<Settings> = {};
   private saving: ReturnType<typeof setTimeout> | undefined;

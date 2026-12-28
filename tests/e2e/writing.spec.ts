@@ -1,10 +1,10 @@
 // Writing in the real window: what is typed is what is in the files.
-import { chromium, expect, test } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { throwaway } from '../../tools/launch.mjs';
-import { act, files, make, open, past, peek, png, put, read, row, section, SMALL, snap, start, title, wav, words } from './help';
+import { act, files, make, open, past, peek, png, put, read, row, section, SMALL, snap, start, test, title, wav, words } from './help';
 
 const DIR = 'Physics/Waves';
 const shelf = () => put(throwaway('notes'), {

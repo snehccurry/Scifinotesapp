@@ -63,7 +63,7 @@
 .page-body .is-missing, .page-body .is-missing a { color: var(--warm); text-decoration-style: dashed; border-bottom-style: dashed; }
 .page-body .tag-word { color: var(--tag-word); cursor: pointer; }
 .page-body .plain-link { color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent-dim); text-underline-offset: 3px; }
-.page-body .found { background: color-mix(in srgb, var(--warm) 30%, transparent); border-radius: 2px; }
+.page-body .found { background: color-mix(in srgb, var(--warm) 20%, transparent); border-radius: 2px; }
 .page-body .found.is-now { background: var(--warm); color: rgb(var(--bg)); text-shadow: none; }
 
 /* Code */
