@@ -3,6 +3,7 @@
 mod commands;
 mod exchange;
 mod media;
+mod permissions;
 mod settings;
 mod system;
 mod windows;
@@ -30,6 +31,7 @@ pub struct App {
     /// Which page each page window shows, by window label.
     pages: Mutex<HashMap<String, String>>,
     quitting: AtomicBool,
+    microphone: permissions::Microphone,
     first_run: bool,
 }
 
@@ -97,6 +99,7 @@ fn main() {
             settings_dir,
             pages: Mutex::default(),
             quitting: AtomicBool::new(false),
+            microphone: Default::default(),
             first_run,
         })
         .register_asynchronous_uri_scheme_protocol("media", |ctx, req, done| {
@@ -139,6 +142,7 @@ fn main() {
             commands::set_order,
             commands::set_color,
             commands::trash,
+            commands::trash_file,
             commands::trash_list,
             commands::trash_restore,
             commands::trash_delete,
@@ -148,9 +152,14 @@ fn main() {
             commands::write_file,
             commands::import_begin,
             commands::import_chunk,
+            commands::import_from,
+            commands::append_file,
             commands::import_finish,
             commands::import_cancel,
             commands::reveal,
+            commands::reveal_file,
+            commands::open_file,
+            commands::allow_microphone,
             commands::open_page_window,
             commands::focus_page_window,
         ])

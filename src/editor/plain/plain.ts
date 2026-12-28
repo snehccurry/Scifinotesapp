@@ -2,7 +2,7 @@ import { defaultKeymap, history, historyKeymap, moveLineDown, moveLineUp, undo }
 import { indentUnit } from '@codemirror/language';
 import { Annotation, EditorState } from '@codemirror/state';
 import { drawSelection, EditorView, highlightActiveLine, keymap, placeholder } from '@codemirror/view';
-import { difference, tellChange, tellFollow, tellKey } from '../hooks';
+import { difference, tellChange, tellDrop, tellFollow, tellKey, tellPaste } from '../hooks';
 import type { EditorOptions, PageEditor } from '../types';
 import { backspace, dedentBlock, INDENT, insertStamp, pythonEnter, tab, toggleBullet } from './keys';
 import * as marks from './marks';
@@ -45,6 +45,8 @@ export function plainEditor(o: EditorOptions): PlainEditor {
         EditorView.domEventHandlers({
           keydown: (e) => !o.readOnly && tellKey(self, e),
           mousedown: follow,
+          paste: (e) => !o.readOnly && tellPaste(self, e),
+          drop: (e, v) => !o.readOnly && tellDrop(self, e, v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.doc.length),
           blur: () => { if (!o.readOnly) tellChange(self, 'left'); return false; },
         }),
         keymap.of([

@@ -21,7 +21,7 @@ const page = async (p, title) => {
   await p.keyboard.press('Enter');
   await p.waitForFunction((t) => document.querySelector('.page:not([hidden]) .page-title')?.value === t, title);
 };
-const RICH = 'Wave equation', LAB = 'Pendulum lab';
+const RICH = 'Wave equation', LAB = 'Pendulum lab', FILM = 'Pendulum on film';
 const words = (p) => p.getByRole('textbox', { name: 'Page text' }).filter({ visible: true });
 /** A new line at the end of the page. */
 const end = async (p) => { await words(p).press('Control+End'); await p.keyboard.press('Enter'); };
@@ -34,6 +34,10 @@ const earlier = async (p) => {
   await p.keyboard.press('Control+s');
   await sleep(300);
 };
+
+const block = (p, type) => p.locator(`.page:not([hidden]) [data-block=${type}]`);
+const film_ = async (p) => { await page(p, FILM); await p.waitForFunction(() => document.querySelector('.page:not([hidden]) video')?.readyState > 1); await sleep(300); };
+const crop = async (p) => { await film_(p); await block(p, 'image').first().click(); await p.getByRole('button', { name: 'Crop', exact: true }).click(); await p.getByRole('button', { name: 'Top left corner' }).press('Shift+ArrowRight'); for (const k of ['Shift+ArrowRight', 'Shift+ArrowDown', 'Shift+ArrowDown']) await p.keyboard.press(k); await p.getByRole('button', { name: 'Right side' }).press('Shift+ArrowLeft'); await sleep(200); };
 
 /** name, width, height, look, opacity, slide, what to do first. A new screen gets a line here. */
 const SCREENS = [
@@ -78,9 +82,29 @@ const SCREENS = [
   ['import', 900, 700, 'dark', 88, 'light', (p) => run(p, 'import files')],
   ['export', 900, 700, 'glass', 72, 'light', (p) => run(p, 'export this')],
   ['turn', 900, 700, 'glass', 72, 'light', async (p) => { await page(p, 'Doppler effect'); await run(p, 'turn this plain'); }],
+  ['film', 1160, 740, 'dark', 88, 'light', film_],
+  ['film-glass', 1160, 740, 'glass', 72, 'light', film_],
+  ['film-small', 460, 560, 'glass', 72, 'light', film_],
+  ['film-smallest', 360, 320, 'dark', 88, 'light', film_],
+  ['film-bar', 900, 700, 'glass', 72, 'light', async (p) => { await film_(p); await block(p, 'video').locator('.player-time').click(); }],
+  ['film-trim', 900, 700, 'dark', 88, 'light', async (p) => { await film_(p); await block(p, 'video').locator('.player-time').click(); await p.getByRole('button', { name: 'Choose what is played' }).click(); await p.getByRole('slider', { name: 'Start' }).press('ArrowRight'); await p.keyboard.press('ArrowRight'); }],
+  ['film-keep', 900, 700, 'glass', 72, 'light', async (p) => { await film_(p); await p.getByRole('button', { name: 'Keep in view while the page scrolls' }).click(); await p.mouse.move(560, 500); for (let i = 0; i < 6; i++) await p.mouse.wheel(0, 100); await sleep(400); }],
+  ['picture-bar', 900, 700, 'dark', 88, 'light', async (p) => { await film_(p); await block(p, 'image').first().click(); await sleep(200); }],
+  ['picture-bar-small', 460, 560, 'glass', 72, 'light', async (p) => { await film_(p); await block(p, 'image').first().click(); await sleep(200); }],
+  ['sound', 900, 700, 'glass', 72, 'light', async (p) => { await film_(p); await words(p).press('Control+End'); await sleep(900); }],
+  ['view', 1160, 740, 'dark', 88, 'light', async (p) => { await film_(p); await block(p, 'image').first().dblclick(); await sleep(500); }],
+  ['view-small', 460, 560, 'dark', 88, 'light', async (p) => { await film_(p); await block(p, 'image').first().dblclick(); await sleep(500); }],
+  ['crop', 1160, 740, 'dark', 88, 'light', crop],
+  ['crop-small', 460, 560, 'glass', 72, 'light', crop],
+  ['files', 900, 700, 'glass', 72, 'light', async (p) => { await film_(p); await run(p, 'files of this page'); }],
+  ['insert-media', 900, 700, 'dark', 88, 'light', async (p) => { await film_(p); await end(p); await p.keyboard.type('/pic'); }],
   ['naming', 820, 620, 'dark', 88, 'light', (p) => p.keyboard.press('Control+n')],
   ['empty', 1160, 740, 'dark', 88, 'light', (p) => p.keyboard.press('Control+w')],
 ].filter(([name]) => !only || name.includes(only));
+
+/** The film, the sound and the drawings of the sample page, made once. */
+const { sampleFiles } = await import('./film.ts');
+const files = await sampleFiles();
 
 const problems = [];
 const listen = (p, name) => {
@@ -98,6 +122,7 @@ async function headless() {
   for (const [name, width, height, look, opacity, behind, act] of SCREENS) {
     const ctx = await browser.newContext({ viewport: { width, height } });
     const p = await ctx.newPage();
+    await p.addInitScript((f) => { window.sampleFiles = f; }, files);
     listen(p, name);
     await p.goto(`http://127.0.0.1:5178/?${new URLSearchParams({ look, opacity: String(opacity) })}`);
     await p.waitForSelector('.shell');
@@ -143,7 +168,11 @@ async function notes(home) {
       await sleep(15);
       return { ref };
     },
-  });
+    writeFile: async (ref, name, bytes) => {
+      fs.mkdirSync(path.join(home, ref, 'files'), { recursive: true });
+      fs.writeFileSync(path.join(home, ref, 'files', name), bytes);
+    },
+  }, files);
 }
 
 async function inWindow() {

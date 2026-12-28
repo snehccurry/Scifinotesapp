@@ -20,6 +20,14 @@ beforeEach(async () => {
   await app.start();
 });
 
+it('a setting changed right before closing is saved', async () => {
+  const saved = vi.spyOn(host, 'saveSettings');
+  app.set({ opacity: 41 });
+  await app.finish();
+  expect(saved).toHaveBeenCalledTimes(1);
+  expect(saved.mock.calls[0][0]).toMatchObject({ opacity: 41, active: SHM });
+});
+
 describe('opening pages', () => {
   it('starts on the first section that has pages', () => {
     expect(app.section.value).toBe('Physics/Waves');

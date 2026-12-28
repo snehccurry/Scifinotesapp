@@ -4,7 +4,7 @@ import { NodeSelection, Selection, TextSelection, type Transaction } from '@tipt
 import { isPageLink } from '../../core/links';
 import { tagAt } from '../../core/words';
 import { makeCodec, splitFront, type MarkdownCodec } from '../../format/markdown';
-import { tellChange, tellFollow, tellKey } from '../hooks';
+import { tellChange, tellDrop, tellFollow, tellKey, tellPaste } from '../hooks';
 import type { EditorOptions, PageEditor } from '../types';
 import { stampText } from '../plain/keys';
 import * as finding from './find';
@@ -20,6 +20,13 @@ export interface RichEditor extends PageEditor {
   insertBlocks(nodes: PMNode[], back?: number): void;
 }
 export const isRich = (e: PageEditor | null | undefined): e is RichEditor => e?.kind === 'rich';
+
+/** Where the cursor starts: in the first words, also when a picture is above them. */
+function firstWords(doc: PMNode): Selection {
+  let at = Selection.atStart(doc);
+  if (at instanceof NodeSelection) doc.descendants((n, pos) => { if (at instanceof NodeSelection && n.isTextblock) at = TextSelection.create(doc, pos + 1); return at instanceof NodeSelection; });
+  return at;
+}
 
 /** A page with headings, lists and blocks. On disk it is `page.md`. */
 export function richEditor(o: EditorOptions): RichEditor {
@@ -44,7 +51,17 @@ export function richEditor(o: EditorOptions): RichEditor {
         }
         return false;
       },
-      handleTextInput: () => { typing = true; return false; },
+      handleTextInput(view, _from, _to, text) {
+        typing = true;
+        // Typing over a selected picture or video would delete it: the words go on a line below instead.
+        const s = view.state.selection;
+        if (!(s instanceof NodeSelection) || s.node.type.name !== 'embed') return false;
+        const tr = view.state.tr.insert(s.to, editor.schema.nodes.paragraph.create(null, editor.schema.text(text)));
+        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, s.to + 1 + text.length)).scrollIntoView());
+        return true;
+      },
+      handlePaste: (_v, e, slice) => !o.readOnly && tellPaste(self, e, slice),
+      handleDrop: (v, e, slice, moved) => !o.readOnly && !moved && tellDrop(self, e, v.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? v.state.doc.content.size, slice),
       handleDOMEvents: {
         click: (_v, e) => follow(e),
         auxclick: (_v, e) => (e.button === 1 ? follow(e) : false),
@@ -138,7 +155,7 @@ export function richEditor(o: EditorOptions): RichEditor {
     focus(where) {
       // Not TipTap's own focus command: it waits for the next frame, and keys typed until then would go elsewhere.
       const { state } = editor;
-      if (where) view.dispatch(state.tr.setSelection(where === 'start' ? Selection.atStart(state.doc) : Selection.atEnd(state.doc)).scrollIntoView());
+      if (where) view.dispatch(state.tr.setSelection(where === 'start' ? firstWords(state.doc) : Selection.atEnd(state.doc)).scrollIntoView());
       view.focus();
     },
     destroy: () => editor.destroy(),
@@ -200,7 +217,7 @@ export function richEditor(o: EditorOptions): RichEditor {
   };
 
   view.dispatch(quiet(editor.state.tr.replaceWith(0, editor.state.doc.content.size, codec.parse(body).content)).setMeta('addToHistory', false));
-  view.dispatch(quiet(editor.state.tr.setSelection(Selection.atStart(editor.state.doc))).setMeta('addToHistory', false));
+  view.dispatch(quiet(editor.state.tr.setSelection(firstWords(editor.state.doc))).setMeta('addToHistory', false));
   self.freshLinks();
   if (!o.readOnly) {
     editor.on('transaction', ({ transaction: t }) => {

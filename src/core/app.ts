@@ -35,6 +35,10 @@ export class App {
   readonly changes = signal(0);
   /** The whole app is closing: ask nothing any more. */
   quitting = false;
+  /** Asked before the window goes away, such as while a video is still being copied. Answer false to stay. */
+  readonly beforeClose: (() => Promise<boolean>)[] = [];
+  /** Told when a page, section or notebook has a new place, for work that goes on after its tab was closed. */
+  readonly onMoved: ((from: Ref, to: Ref) => void)[] = [];
   /** On a narrow window the notebooks slide over the page instead of sitting beside it. */
   readonly drawer = signal(false);
   readonly narrow = signal(false);
@@ -80,13 +84,15 @@ export class App {
 
   /** Save everything before the window goes away. False when someone wants to stay with words that could not be saved. */
   async finish(): Promise<boolean> {
+    for (const ask of this.beforeClose) if (!(await ask().catch(() => true))) return false;
     // A stuck disk must never trap someone in the window.
     await Promise.race([Promise.all(this.tabs.value.map((t) => t.session.settle())), new Promise((r) => setTimeout(r, 4000))]);
     for (const t of this.tabs.value) if (t.session.dirty && !(await this.leaveUnsaved(t))) return false;
-    if (!this.host.page) {
-      clearTimeout(this.remembering);
-      await Promise.race([this.host.saveSettings(this.place()), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
-    }
+    clearTimeout(this.remembering);
+    clearTimeout(this.saving);
+    const last = { ...this.waiting, ...(this.host.page ? {} : this.place()) }; // also what was changed a moment ago
+    this.waiting = {};
+    if (Object.keys(last).length) await Promise.race([this.host.saveSettings(last), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
     return true;
   }
   /** Words that cannot be saved are put aside first, and then someone may leave. */
@@ -444,6 +450,7 @@ export class App {
 
   private followAll(from: Ref, to: Ref) {
     if (from === to) return;
+    this.onMoved.forEach((f) => f(from, to));
     batch(() => {
       for (const t of this.tabs.value) t.session.ref = follow(t.session.ref, from, to);
       if (this.section.value) this.section.value = follow(this.section.value, from, to);

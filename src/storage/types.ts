@@ -26,7 +26,8 @@ export interface PageDoc extends PageMeta {
 }
 export interface Saved { rev: string; at: number; changed: boolean }
 export interface Moved { from: Ref; to: Ref }
-export interface TrashItem { id: string; title: string; kind: 'notebook' | 'section' | 'page'; from: Ref; at: number }
+/** `file` is one picture, video or sound of a page; then `from` is `<page>/files/<name>`. */
+export interface TrashItem { id: string; title: string; kind: 'notebook' | 'section' | 'page' | 'file'; from: string; at: number }
 export interface Version { id: string; at: number; size: number }
 export interface VersionText { text: string; format: 'txt' | 'md' }
 export type FileKind = 'image' | 'video' | 'audio' | 'model' | 'drawing' | 'text';
@@ -100,7 +101,10 @@ export interface Storage {
   setColor(ref: Ref, color: string | null): Promise<void>;
 
   trash(ref: Ref): Promise<TrashItem>;
+  /** One of a page's files. The words of the page are not changed. */
+  trashFile(page: Ref, name: string): Promise<TrashItem>;
   trashList(): Promise<TrashItem[]>;
+  /** Gives the place it has now. For a file that is its page. */
   trashRestore(id: string): Promise<Ref>;
   /** Deletes for good. Always ask first. */
   trashDelete(id: string): Promise<void>;
@@ -119,6 +123,12 @@ export interface Storage {
   fileUrl(page: Ref, name: string): string;
   /** Copy a dropped, pasted or picked file into the page, in pieces, with progress. Aborting leaves nothing behind. */
   addFile(page: Ref, file: Blob & { name?: string }, name: string, o?: AddFileOptions): Promise<FileInfo>;
+  /** The same for a file that another page has, for blocks that are pasted on this one. */
+  copyFile(from: Ref, name: string, to: Ref, o?: AddFileOptions): Promise<FileInfo>;
+  /** Add to the end of a recording. `at` is its length now; anything else is refused. */
+  appendFile(page: Ref, name: string, data: Uint8Array, at: number): Promise<FileInfo>;
+  /** Write over a few bytes inside a recording: its length, which is only known when it ends. */
+  fillFile(page: Ref, name: string, data: Uint8Array, at: number): Promise<FileInfo>;
   /** Write a small file whole. `replace` overwrites the file of that name; drawings keep the old one in history. */
   writeFile(page: Ref, name: string, data: Uint8Array | string, replace: boolean): Promise<FileInfo>;
 }

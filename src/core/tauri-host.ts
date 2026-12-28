@@ -28,6 +28,9 @@ export class TauriHost implements Host {
   openPageWindow(page: Ref) { return invoke<void>('open_page_window', { page }); }
   focusPageWindow(page: Ref) { return invoke<boolean>('focus_page_window', { page }); }
   reveal(node: Ref) { return invoke<void>('reveal', { node }); }
+  revealFile(page: Ref, name: string) { return invoke<void>('reveal_file', { page, name }); }
+  openFile(page: Ref, name: string) { return invoke<void>('open_file', { page, name }); }
+  allowMicrophone() { return invoke<void>('allow_microphone'); }
   openLink(url: string) { return invoke<void>('open_link', { url }); }
   async pickExport(what: 'folder' | 'html' | 'pdf', name: string): Promise<Export | null> {
     const p = await invoke<{ token: string; place: string } | null>('export_pick', { what, name });

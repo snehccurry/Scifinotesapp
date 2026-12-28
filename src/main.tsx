@@ -15,6 +15,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/shell.css';
 import './styles/editor.css';
+import './styles/media.css';
 
 async function boot() {
   const real = isTauri();
@@ -23,7 +24,7 @@ async function boot() {
   else {
     // `npm run dev` in a browser: the whole interface over notes kept in memory.
     const memory = new MemoryStorage();
-    await (await import('./dev/sample')).fill(memory);
+    await (await import('./dev/sample')).fill(memory, (window as { sampleFiles?: Record<string, string> }).sampleFiles);
     const q = new URLSearchParams(location.search);
     const look = q.get('look') === 'glass' ? 'glass' : 'dark';
     [storage, host] = [memory, new WebHost({ look, opacity: Number(q.get('opacity')) || 88 })];

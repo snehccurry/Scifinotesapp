@@ -71,6 +71,29 @@ export const contract: ContractCase[] = [
     await fails(s.addFile(t.ref, new Blob(['x']), 'a.png'), 'plainPage', 'plain page');
     same(await s.files(p.ref), [], 'files');
   } },
+  { name: 'a file comes along to another page, a recording grows, and one file goes to the trash', async run(s) {
+    const { waves, optics } = await place(s);
+    const a = (await s.createPage(waves, 'A', 'rich')).ref, b = (await s.createPage(optics, 'B', 'rich')).ref;
+    await s.writeFile(a, 'Voice.webm', 'one', false);
+    same((await s.appendFile(a, 'Voice.webm', new TextEncoder().encode(' two'), 3)).size, 7, 'grown');
+    await fails(s.appendFile(a, 'Voice.webm', new Uint8Array(1), 3), 'io', 'a late piece');
+    same((await s.fillFile(a, 'Voice.webm', new Uint8Array(2), 4)).size, 7, 'filled in');
+    await fails(s.fillFile(a, 'Voice.webm', new Uint8Array(2), 6), 'badRef', 'past the end');
+    await s.writeFile(b, 'Voice.webm', 'x', false);
+    let seen = 0;
+    const f = await s.copyFile(a, 'Voice.webm', b, { onProgress: (done, all) => { seen = done / all; } });
+    same([f.name, f.size, f.kind, seen], ['Voice (2).webm', 7, 'video', 1], 'copy');
+    await fails(s.copyFile(a, 'none.png', b), 'notFound', 'no such file');
+    const stop = new AbortController();
+    stop.abort();
+    await fails(s.copyFile(a, 'Voice.webm', b, { signal: stop.signal }), 'cancelled', 'cancelled');
+    same((await s.files(b)).map((x) => x.name), ['Voice (2).webm', 'Voice.webm'], 'files');
+    const item = await s.trashFile(b, 'Voice (2).webm');
+    same([item.kind, item.title, item.from], ['file', 'Voice (2).webm', `${b}/files/Voice (2).webm`], 'item');
+    same((await s.files(b)).length, 1, 'one left');
+    same([await s.trashRestore(item.id), (await s.files(b)).length], [b, 2], 'back');
+    await fails(s.trashFile(b, 'none.png'), 'notFound', 'nothing to delete');
+  } },
   { name: 'the trash gives things back and replaces nothing', async run(s) {
     const { nb, waves } = await place(s);
     const p = await s.createPage(waves, 'P', 'plain', 'first');

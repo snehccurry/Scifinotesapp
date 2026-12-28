@@ -1,22 +1,14 @@
 import { cleanName, depthOf, follow, isInside, isPlainName, joinRef, lastOf, parentOf, splitExt } from '../core/names';
 import { findAll, finder } from '../core/find';
 import { byTitle, pageAt, pagesOf, placeOf } from '../core/links';
+import { kindOf, mimeOf } from '../core/kinds';
 import { readWords, type Words } from '../core/words';
-import type { AddFileOptions, FileInfo, FileKind, NotebookNode, PageDoc, PageKind, PageMeta, Part, Ref, SearchLine, SearchQuery, SearchResults, Storage, TagCount, TrashItem, Version } from './types';
+import type { AddFileOptions, FileInfo, NotebookNode, PageDoc, PageKind, PageMeta, Part, Ref, SearchLine, SearchQuery, SearchResults, Storage, TagCount, TrashItem, Version } from './types';
 import { StoreError } from './types';
 
 interface Node { ref: Ref; title: string; color: string | null; order: number; page?: Page }
 interface Page { kind: PageKind; id: string | null; text: string; created: number; modified: number; files: Map<string, Uint8Array>; past: { id: string; at: number; text: string; format: 'txt' | 'md' }[] }
-interface Bin { item: TrashItem; nodes: Node[] }
-
-const KINDS: [RegExp, FileKind, string][] = [
-  [/\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i, 'image', 'image/'],
-  [/\.(mp4|m4v|mov|webm|mkv|ogv)$/i, 'video', 'video/'],
-  [/\.(mp3|m4a|aac|wav|ogg|opus|flac|weba)$/i, 'audio', 'audio/'],
-  [/\.(glb|obj|stl)$/i, 'model', 'model/'],
-  [/\.json$/i, 'drawing', 'application/json'],
-  [/\.vtt$/i, 'text', 'text/vtt'],
-];
+interface Bin { item: TrashItem; nodes: Node[]; file?: Uint8Array }
 
 /** Notes that live in memory. Behaves like the real folder; used by unit tests and `npm run dev`. */
 export class MemoryStorage implements Storage {
@@ -182,11 +174,25 @@ export class MemoryStorage implements Storage {
     this.bin.set(id, { item, nodes });
     return item;
   }
+  async trashFile(page: Ref, name: string) {
+    const file = this.file(page, name), id = this.uid();
+    const item: TrashItem = { id, title: name, kind: 'file', from: `${page}/files/${name}`, at: Date.now() };
+    this.rich(page).files.delete(name);
+    this.bin.set(id, { item, nodes: [], file });
+    return item;
+  }
   async trashList() { return [...this.bin.values()].map((b) => b.item).reverse(); }
   async trashRestore(id: string) {
     const b = this.bin.get(id);
     if (!b) throw new StoreError('notFound', 'That is no longer in the trash.');
     const { from, kind } = b.item, parent = parentOf(from);
+    if (b.file) {
+      const page = parentOf(parent);
+      if (this.nodes.get(page)?.page?.kind !== 'rich') throw new StoreError('notFound', 'The page this file belongs to is gone. Put the page back first.');
+      this.store(page, lastOf(from), b.file, false);
+      this.bin.delete(id);
+      return page;
+    }
     if (kind !== 'notebook' && !this.nodes.has(parent.split('/')[0])) this.put(parent.split('/')[0], parent.split('/')[0]);
     if (kind === 'page' && !this.nodes.has(parent)) this.put(parent, lastOf(parent));
     const [stem, ext] = kind === 'page' && isPlainName(from) ? splitExt(lastOf(from)) : [lastOf(from), ''];
@@ -268,14 +274,19 @@ export class MemoryStorage implements Storage {
   }
 
   private info(name: string, size: number): FileInfo {
-    const k = KINDS.find(([re]) => re.test(name));
-    if (!k) throw new StoreError('badRef', `${splitExt(name)[1].toLowerCase() || 'This file'} files can’t be added to a page.`);
-    return { name, size, kind: k[1], mime: k[2].endsWith('/') ? k[2] + splitExt(name)[1].slice(1) : k[2] };
+    const kind = kindOf(name);
+    if (!kind) throw new StoreError('badRef', `${splitExt(name)[1].toLowerCase() || 'This file'} files can’t be added to a page.`);
+    return { name, size, kind, mime: mimeOf(name)! };
   }
   private rich(page: Ref) {
     const p = this.page(page);
     if (p.kind === 'plain') throw new StoreError('plainPage', 'A plain text page can’t hold pictures, videos or drawings.');
     return p;
+  }
+  private file(page: Ref, name: string) {
+    const f = this.rich(page).files.get(name);
+    if (!f) throw new StoreError('notFound', `“${name}” is missing from this page.`);
+    return f;
   }
   async files(page: Ref) { return [...this.rich(page).files].map(([n, b]) => this.info(n, b.length)).sort((a, b) => (a.name < b.name ? -1 : 1)); }
   fileUrl(page: Ref, name: string) {
@@ -304,6 +315,19 @@ export class MemoryStorage implements Storage {
       await Promise.resolve();
     }
     return this.store(page, name, bytes, false);
+  }
+  async copyFile(from: Ref, name: string, to: Ref, o: AddFileOptions = {}) { return this.addFile(to, new Blob([this.file(from, name) as BlobPart]), name, o); }
+  async appendFile(page: Ref, name: string, data: Uint8Array, at: number) {
+    const old = this.file(page, name);
+    if (!['audio', 'video'].includes(kindOf(name)!)) throw new StoreError('badRef', 'Only a recording can grow.');
+    if (old.length !== at) throw new StoreError('io', 'A piece of the recording arrived out of order.');
+    return this.store(page, name, new Uint8Array([...old, ...data]), true);
+  }
+  async fillFile(page: Ref, name: string, data: Uint8Array, at: number) {
+    const all = this.file(page, name).slice();
+    if (at + data.length > all.length) throw new StoreError('badRef', 'That is not inside the recording.');
+    all.set(data, at);
+    return this.store(page, name, all, true);
   }
   async writeFile(page: Ref, name: string, data: Uint8Array | string, replace: boolean) {
     return this.store(page, name, typeof data === 'string' ? new TextEncoder().encode(data) : data, replace);

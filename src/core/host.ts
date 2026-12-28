@@ -55,6 +55,12 @@ export interface Host {
   focusPageWindow(page: Ref): Promise<boolean>;
   /** Show a notebook, section or page in File Explorer. */
   reveal(ref: Ref): Promise<void>;
+  /** Show one of a page's files in File Explorer. */
+  revealFile(page: Ref, name: string): Promise<void>;
+  /** Open a picture, video or sound in the app Windows has for it. Only after a click. */
+  openFile(page: Ref, name: string): Promise<void>;
+  /** Someone pressed Record: the browser engine may now ask for the microphone, once. */
+  allowMicrophone(): Promise<void>;
   /** Open a web or mail address in Windows' own browser or mail app. Only after a click. */
   openLink(url: string): Promise<void>;
   /** Ask where to export to. Null when the person changed their mind. */
@@ -100,6 +106,9 @@ export class WebHost implements Host {
   async openPageWindow(page: Ref) { this.opened.push(page); }
   async focusPageWindow(page: Ref) { return this.opened.includes(page); }
   async reveal() {}
+  async revealFile(page: Ref, name: string) { this.links.push(`show ${page}/${name}`); }
+  async openFile(page: Ref, name: string) { this.links.push(`open ${page}/${name}`); }
+  async allowMicrophone() {}
   async openLink(url: string) {
     if (!isWebLink(url)) throw new Error('Only web and mail addresses can be opened.');
     this.links.push(url);

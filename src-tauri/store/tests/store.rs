@@ -319,3 +319,88 @@ fn order_and_colours_are_remembered_and_optional() {
     s.ensure_id("Physics/Waves/Newest.txt").unwrap();
     assert!(t.has("Physics/Waves/.scifi.damaged.json"));
 }
+
+#[test]
+fn a_picture_comes_along_to_another_page_and_a_recording_grows() {
+    let t = Tmp::new("along");
+    let mut s = t.open();
+    let nb = s.create_notebook("N").unwrap();
+    let sec = s.create_section(&nb, "S").unwrap();
+    let a = s.create_page(&sec, "A", Kind::Rich, "").unwrap().r;
+    let b = s.create_page(&sec, "B", Kind::Rich, "").unwrap().r;
+    let film: Vec<u8> = (0..9_000_000u32).map(|i| (i % 251) as u8).collect(); // more than one piece
+    s.write_file(&a, "film.mp4", &film, false).unwrap();
+    s.write_file(&b, "film.mp4", b"another", false).unwrap();
+    let id = s.import_begin(&b, "film.mp4").unwrap();
+    let (mut done, mut steps) = (0, 0);
+    while done < film.len() as u64 {
+        let (now, all) = s.import_from(&id, &a, "film.mp4").unwrap();
+        assert_eq!(all, film.len() as u64);
+        assert!(now > done);
+        (done, steps) = (now, steps + 1);
+    }
+    assert_eq!((steps, s.import_finish(&id).unwrap().name.as_str()), (2, "film (2).mp4"));
+    assert!(fs::read(t.0.join("N/S/B/files/film (2).mp4")).unwrap() == film);
+    assert_eq!(t.read("N/S/B/files/film.mp4"), "another");
+    let id = s.import_begin(&b, "x.png").unwrap();
+    for (page, name) in [(a.as_str(), "none.png"), ("N/S/None", "film.mp4"), (a.as_str(), "../page.md"), ("../x/y", "film.mp4")] {
+        assert!(s.import_from(&id, page, name).is_err(), "{page} {name}");
+    }
+    s.import_cancel(&id);
+
+    // Half a file does not go to the trash with its page, also when the whole section goes.
+    for gone in [b.as_str(), sec.as_str()] {
+        let page = if gone == b { b.clone() } else { s.create_page(&sec, "C", Kind::Rich, "").unwrap().r };
+        let id = s.import_begin(&page, "film.mp4").unwrap();
+        s.import_chunk(&id, 0, b"half").unwrap();
+        let bin = s.trash(gone).unwrap();
+        assert!(s.import_chunk(&id, 4, b"more").is_err());
+        s.import_cancel(&id);
+        assert!(!every_file(&t).iter().any(|f| f.0.to_string_lossy().contains(".part-")), "{gone}");
+        s.trash_restore(&bin.id).unwrap();
+    }
+
+    s.write_file(&a, "Voice.webm", b"one", false).unwrap();
+    assert_eq!(s.append_file(&a, "Voice.webm", 3, b" two").unwrap().size, 7);
+    assert!(s.append_file(&a, "Voice.webm", 3, b"late").is_err());
+    assert_eq!(t.read("N/S/A/files/Voice.webm"), "one two");
+    s.fill_file(&a, "Voice.webm", 4, b"TW").unwrap();
+    assert!(s.fill_file(&a, "Voice.webm", 6, b"xx").is_err(), "past the end");
+    assert_eq!(t.read("N/S/A/files/Voice.webm"), "one TWo");
+    s.write_file(&a, "a.png", b"png", false).unwrap();
+    for name in ["a.png", "none.webm", "..\\page.md"] {
+        assert!(s.append_file(&a, name, 3, b"x").is_err(), "{name}");
+        assert!(s.fill_file(&a, name, 0, b"x").is_err(), "{name}");
+    }
+}
+
+#[test]
+fn one_file_of_a_page_goes_to_the_trash_and_back() {
+    let t = Tmp::new("file-trash");
+    let s = t.open();
+    let nb = s.create_notebook("N").unwrap();
+    let sec = s.create_section(&nb, "S").unwrap();
+    let p = s.create_page(&sec, "P", Kind::Rich, "words").unwrap().r;
+    s.write_file(&p, "film 1.mp4", b"film", false).unwrap();
+    let i = s.trash_file(&p, "film 1.mp4").unwrap();
+    assert_eq!((i.kind.as_str(), i.title.as_str(), i.from.as_str()), ("file", "film 1.mp4", "N/S/P/files/film 1.mp4"));
+    assert!(s.files(&p).unwrap().is_empty());
+    assert_eq!(s.trash_list().len(), 1);
+    s.write_file(&p, "film 1.mp4", b"a newer one", false).unwrap();
+    assert_eq!(s.trash_restore(&i.id).unwrap(), p);
+    assert_eq!((t.read("N/S/P/files/film 1.mp4").as_str(), t.read("N/S/P/files/film 1 (2).mp4").as_str()), ("a newer one", "film"));
+    assert!(s.trash_list().is_empty());
+    // The page went to the trash after its file: the file waits until the page is back.
+    let i = s.trash_file(&p, "film 1.mp4").unwrap();
+    let page = s.trash(&p).unwrap();
+    assert!(matches!(s.trash_restore(&i.id), Err(StoreError::NotFound { .. })));
+    assert_eq!(s.trash_restore(&page.id).unwrap(), p);
+    assert_eq!(s.trash_restore(&i.id).unwrap(), p);
+    assert_eq!(t.read("N/S/P/files/film 1.mp4"), "a newer one");
+    for (page, name) in [(p.as_str(), "none.png"), (p.as_str(), "../page.md"), (p.as_str(), "page.md"), ("N/S", "x.png")] {
+        assert!(s.trash_file(page, name).is_err(), "{page} {name}");
+    }
+    let i = s.trash_file(&p, "film 1.mp4").unwrap();
+    s.trash_delete(&i.id).unwrap();
+    assert_eq!(fs::read_dir(t.0.join(".trash")).unwrap().count(), 0);
+}

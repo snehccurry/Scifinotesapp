@@ -40,12 +40,30 @@ mod win {
 }
 
 #[cfg(windows)]
-pub fn open_link(url: &str) -> Result<()> {
-    let (verb, file) = (win::wide("open"), win::wide(&checked(url)?));
+fn open(what: &str) -> bool {
+    let (verb, file) = (win::wide("open"), win::wide(what));
     let none = std::ptr::null();
     // SAFETY: both strings end in a zero and live until the call returns; every other argument may be empty.
-    let r = unsafe { win::ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), none, none, 1) };
-    if r > 32 { Ok(()) } else { Err(StoreError::io("Windows has no app to open this address with.")) }
+    unsafe { win::ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), none, none, 1) > 32 }
+}
+
+#[cfg(windows)]
+pub fn open_link(url: &str) -> Result<()> {
+    if open(&checked(url)?) { Ok(()) } else { Err(StoreError::io("Windows has no app to open this address with.")) }
+}
+
+/// Pictures, videos and sounds only. Not .svg: other apps would run what is written in it.
+fn is_media(p: &Path) -> bool {
+    let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    !name.ends_with(".svg") && scifi_store::kinds::of(&name).is_some_and(|k| matches!(k.0, "image" | "video" | "audio"))
+}
+
+#[cfg(windows)]
+pub fn open_media(p: &Path) -> Result<()> {
+    if !is_media(p) {
+        return Err(StoreError::bad("This kind of file can’t be opened from here."));
+    }
+    if open(&plain(p)) { Ok(()) } else { Err(StoreError::io("Windows has no app to open this file with.")) }
 }
 
 #[cfg(windows)]
@@ -67,6 +85,10 @@ pub fn open_link(url: &str) -> Result<()> {
     checked(url).and(Err(StoreError::io("Not on this system yet.")))
 }
 #[cfg(not(windows))]
+pub fn open_media(p: &Path) -> Result<()> {
+    if is_media(p) { Err(StoreError::io("Not on this system yet.")) } else { Err(StoreError::bad("This kind of file can’t be opened from here.")) }
+}
+#[cfg(not(windows))]
 pub fn message(text: &str) {
     eprintln!("{text}");
 }
@@ -86,6 +108,16 @@ mod tests {
         }
         for bad in ["", "https://", "file:///C:/Windows/notepad.exe", "C:\\Windows\\notepad.exe", "notepad", "javascript:alert(1)", "ms-settings:", "https://a.b/\" & calc", "https://a b", "\\\\server\\x", "https://a.b/\nx"] {
             assert!(checked(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_media_is_opened_in_other_apps() {
+        for ok in ["a.png", "A film.MP4", "tune.wma"] {
+            assert!(is_media(Path::new(ok)), "{ok}");
+        }
+        for bad in ["a.svg", "a.exe", "a.json", "a.png.lnk", "a.html", "png", ""] {
+            assert!(!is_media(Path::new(bad)), "{bad}");
         }
     }
 

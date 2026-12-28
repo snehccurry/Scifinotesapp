@@ -1,5 +1,6 @@
 // What editors tell the features that work on the words: menus that open while typing, the bars over a selection,
 // links that are clicked. A feature adds itself to `hooks` once, in its `install`.
+import type { Slice } from '@tiptap/pm/model';
 import type { PageEditor } from './types';
 
 export interface EditorHooks {
@@ -7,6 +8,10 @@ export interface EditorHooks {
   key?(ed: PageEditor, e: KeyboardEvent): boolean;
   /** The words, the cursor or the focus changed. */
   change?(ed: PageEditor, why: 'typed' | 'moved' | 'left'): void;
+  /** Something was pasted. `slice` is what a page would make of it. True when it was dealt with. */
+  paste?(ed: PageEditor, e: ClipboardEvent, slice?: Slice): boolean;
+  /** Something from outside this page was dropped at a place in it. True when it was dealt with. */
+  drop?(ed: PageEditor, e: DragEvent, at: number, slice?: Slice): boolean;
   /** A link or a tag was clicked. `straight` with Ctrl or the middle button: go there without asking. */
   follow?(ed: PageEditor, href: string, at: DOMRect, straight: boolean): void;
 }
@@ -14,6 +19,8 @@ export const hooks: EditorHooks[] = [];
 export const addEditorHooks = (h: EditorHooks) => void hooks.push(h);
 
 export const tellKey = (ed: PageEditor, e: KeyboardEvent) => hooks.some((h) => h.key?.(ed, e) ?? false);
+export const tellPaste = (ed: PageEditor, e: ClipboardEvent, slice?: Slice) => hooks.some((h) => h.paste?.(ed, e, slice) ?? false);
+export const tellDrop = (ed: PageEditor, e: DragEvent, at: number, slice?: Slice) => hooks.some((h) => h.drop?.(ed, e, at, slice) ?? false);
 export const tellChange = (ed: PageEditor, why: 'typed' | 'moved' | 'left') => hooks.forEach((h) => h.change?.(ed, why));
 export const tellFollow = (ed: PageEditor, href: string, at: DOMRect, straight: boolean) => hooks.forEach((h) => h.follow?.(ed, href, at, straight));
 

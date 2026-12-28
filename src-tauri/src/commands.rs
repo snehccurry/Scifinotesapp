@@ -146,6 +146,11 @@ pub fn set_color(s: S, node: &str, color: Option<String>) -> Result<()> {
 pub fn trash(s: S, node: &str) -> Result<TrashItem> {
     s.store().trash(node)
 }
+/// One picture, video or sound of a page.
+#[tauri::command(async)]
+pub fn trash_file(s: S, page: &str, name: &str) -> Result<TrashItem> {
+    s.store().trash_file(page, name)
+}
 #[tauri::command(async)]
 pub fn trash_list(s: S) -> Vec<TrashItem> {
     s.store().trash_list()
@@ -197,6 +202,18 @@ pub fn import_chunk(s: S, request: Request<'_>) -> Result<u64> {
     let at = head(&request, "x-offset")?.parse().map_err(|_| StoreError::bad("Bad offset."))?;
     s.store().import_chunk(&head(&request, "x-import")?, at, raw(&request)?)
 }
+/// The next piece of a file that another page has. Gives how much is there, and how much there will be.
+#[tauri::command(async)]
+pub fn import_from(s: S, id: &str, page: &str, name: &str) -> Result<(u64, u64)> {
+    s.store().import_from(id, page, name)
+}
+#[tauri::command(async)]
+pub fn append_file(s: S, request: Request<'_>) -> Result<FileInfo> {
+    let (page, name) = (head(&request, "x-page")?, head(&request, "x-name")?);
+    let at = head(&request, "x-offset")?.parse().map_err(|_| StoreError::bad("Bad offset."))?;
+    let store = s.store();
+    if request.headers().contains_key("x-fill") { store.fill_file(&page, &name, at, raw(&request)?) } else { store.append_file(&page, &name, at, raw(&request)?) }
+}
 #[tauri::command(async)]
 pub fn import_finish(s: S, id: &str) -> Result<FileInfo> {
     s.store().import_finish(id)
@@ -214,6 +231,22 @@ pub fn reveal(s: S, node: &str) -> Result<()> {
         return Err(StoreError::missing("That is no longer there."));
     }
     crate::system::reveal(&p)
+}
+
+/// Show one of a page's files in File Explorer.
+#[tauri::command(async)]
+pub fn reveal_file(s: S, page: &str, name: &str) -> Result<()> {
+    crate::system::reveal(&s.reader.file_path(page, name)?)
+}
+/// Open a picture, video or sound in the app Windows has for it. Only ever after a click on it.
+#[tauri::command(async)]
+pub fn open_file(s: S, page: &str, name: &str) -> Result<()> {
+    crate::system::open_media(&s.reader.file_path(page, name)?)
+}
+/// Someone pressed Record. The microphone may be used if the page asks for it within the next seconds.
+#[tauri::command(async)]
+pub fn allow_microphone(s: S) {
+    s.microphone.allow();
 }
 
 /// Open a web or mail address in Windows' own browser or mail app. Only ever after a click on it.

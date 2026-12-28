@@ -1,8 +1,10 @@
 import { Extension, Node, type Extensions } from '@tiptap/core';
+import { NodeSelection } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import { StarterKit } from '@tiptap/starter-kit';
 import type { Embed } from '../../format/embed';
 import type { MarkdownRule } from '../../format/markdown';
-import { blockFor, type BlockContext } from '../blocks';
+import { blockFor, views, type BlockContext, type BlockView } from '../blocks';
 import type { PageContext } from '../types';
 import { Code } from './code';
 import { findMarks } from './find';
@@ -38,7 +40,8 @@ export const EmbedNode = Node.create<{ page: PageContext | null }>({
       }
     },
   }],
-  renderHTML: ({ node }) => ['div', { 'data-scifi-embed': JSON.stringify(node.attrs) }],
+  // The page it was copied from comes along, so that its files can be found when it is pasted on another one.
+  renderHTML({ node }) { return ['div', { 'data-scifi-embed': JSON.stringify(node.attrs), 'data-scifi-page': this.options.page?.ref() ?? null }]; },
   addNodeView() {
     const page = this.options.page!;
     return ({ node, editor, getPos }) => {
@@ -56,6 +59,15 @@ export const EmbedNode = Node.create<{ page: PageContext | null }>({
           const pos = at();
           if (pos !== undefined) editor.view.dispatch(editor.state.tr.delete(pos, pos + now.nodeSize));
         },
+        editor,
+        pos: at,
+        get editable() { return editor.isEditable; },
+        select() {
+          const pos = at();
+          if (pos === undefined || !editor.isEditable) return;
+          editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)));
+          editor.view.focus();
+        },
       };
       const type = node.attrs.type as string;
       const spec = blockFor(type);
@@ -64,6 +76,10 @@ export const EmbedNode = Node.create<{ page: PageContext | null }>({
       dom.className = 'block';
       dom.dataset.block = type;
       dom.append(view.dom);
+      views.set(dom, view);
+      // Sliders and fields in a block are dragged too: that must not carry the whole block away.
+      let inside = false;
+      dom.addEventListener('pointerdown', (e) => { inside = !!(e.target as Element).closest('button, input, textarea, [role=slider], [data-hold]'); }, true);
       return {
         dom,
         update(next) {
@@ -75,7 +91,10 @@ export const EmbedNode = Node.create<{ page: PageContext | null }>({
         selectNode() { dom.classList.add('is-selected'); view.selected?.(true); },
         deselectNode() { dom.classList.remove('is-selected'); view.selected?.(false); },
         // A block handles its own keys and pointer; the page only hears about drags of the whole block.
-        stopEvent: (e) => !e.type.startsWith('drag') && e.target !== dom,
+        stopEvent(e) {
+          if (e.type === 'dragstart' && inside) { e.preventDefault(); return true; }
+          return !e.type.startsWith('drag') && e.type !== 'drop' && e.target !== dom;
+        },
         ignoreMutation: () => true,
         destroy: () => view.destroy?.(),
       };
@@ -100,6 +119,13 @@ const parts: RichPart[] = [];
 export const registerRichPart = (p: RichPart) => void parts.push(p);
 export const markdownRules = () => [tableMarkdown, ...parts.flatMap((p) => p.markdown ?? [])];
 
+/** The view of the selected block, if a block is what is selected. */
+export function selectedBlock(view: EditorView): BlockView | null {
+  const s = view.state.selection;
+  const dom = s instanceof NodeSelection && s.node.type.name === 'embed' ? view.nodeDOM(s.from) : null;
+  return (dom && views.get(dom)) ?? null;
+}
+
 /** Keys the app gives to something else are taken away from the editor, and marks that follow the words are drawn. */
 const Keys = Extension.create<{ page: PageContext | null }>({
   name: 'scifiKeys',
@@ -110,6 +136,8 @@ const Keys = Extension.create<{ page: PageContext | null }>({
       'Mod-Enter': () => (this.editor.isActive('codeBlock') ? this.editor.commands.exitCode() : toggleTask(this.editor)),
       'Mod-Alt-0': () => this.editor.commands.setParagraph(),
       'Mod-Shift-9': () => toggleTaskList(this.editor),
+      Tab: () => { const b = selectedBlock(this.editor.view); b?.enter?.(); return !!b?.enter; },
+      Space: () => { const b = selectedBlock(this.editor.view); b?.open?.(); return !!b?.open; },
       'Mod-Shift-b': () => true, // the editor's own key for a quote; the app uses it for something else
     };
   },

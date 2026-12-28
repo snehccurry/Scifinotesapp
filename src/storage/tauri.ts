@@ -4,7 +4,17 @@ import { StoreError } from './types';
 /** `invoke` is passed in so the end-to-end tests can run the contract against the real window. */
 export type Invoke = (cmd: string, args?: Record<string, unknown> | Uint8Array, options?: { headers: Record<string, string> }) => Promise<any>;
 
-export const CHUNK = 4 * 1024 * 1024;
+/** Handing a piece over blocks the window for a moment (4 MB: 80 ms). This size is too short to be felt, and as fast. */
+export const CHUNK = 512 * 1024;
+
+/** The person may have moved or deleted the file they picked while it is being copied. */
+const bytes = async (b: Blob) => {
+  try {
+    return new Uint8Array(await b.arrayBuffer());
+  } catch {
+    throw new StoreError('io', 'The file could not be read any more. It may have been moved or deleted.');
+  }
+};
 
 export class TauriStorage implements Storage {
   private invoke: Invoke;
@@ -37,6 +47,7 @@ export class TauriStorage implements Storage {
   setOrder(parent: Ref, names: string[]) { return this.call('set_order', { parent, names }); }
   setColor(node: Ref, color: string | null) { return this.call('set_color', { node, color }); }
   trash(node: Ref) { return this.call('trash', { node }); }
+  trashFile(page: Ref, name: string) { return this.call('trash_file', { page, name }); }
   trashList() { return this.call('trash_list'); }
   trashRestore(id: string) { return this.call('trash_restore', { id }); }
   trashDelete(id: string) { return this.call('trash_delete', { id }); }
@@ -51,21 +62,38 @@ export class TauriStorage implements Storage {
     return `http://media.localhost/${page.split('/').map(encodeURIComponent).join('/')}/files/${encodeURIComponent(name)}`;
   }
 
-  async addFile(page: Ref, file: Blob, name: string, o: AddFileOptions = {}): Promise<FileInfo> {
+  /** A file that arrives in pieces. `next` brings one, and says how much is there and how much there will be. */
+  private async bring(page: Ref, name: string, o: AddFileOptions, next: (id: string, at: number) => Promise<[done: number, all: number]>): Promise<FileInfo> {
+    const go = () => { if (o.signal?.aborted) throw new StoreError('cancelled', 'The copy was cancelled.'); };
+    go();
     const id: string = await this.call('import_begin', { page, name });
     try {
-      for (let at = 0; at < file.size; at += CHUNK) {
-        if (o.signal?.aborted) throw new StoreError('cancelled', 'The copy was cancelled.');
-        const piece = new Uint8Array(await file.slice(at, at + CHUNK).arrayBuffer());
-        await this.call('import_chunk', piece, { 'x-import': id, 'x-offset': String(at) });
-        o.onProgress?.(Math.min(at + CHUNK, file.size), file.size);
+      for (let at = 0, all = Infinity; at < all; ) {
+        go();
+        [at, all] = await next(id, at);
+        o.onProgress?.(at, all);
       }
-      if (o.signal?.aborted) throw new StoreError('cancelled', 'The copy was cancelled.');
+      go();
       return await this.call('import_finish', { id });
     } catch (e) {
       await this.call('import_cancel', { id }).catch(() => {});
       throw e;
     }
+  }
+  addFile(page: Ref, file: Blob, name: string, o: AddFileOptions = {}) {
+    return this.bring(page, name, o, async (id, at) => {
+      if (at < file.size) await this.call('import_chunk', await bytes(file.slice(at, at + CHUNK)), { 'x-import': id, 'x-offset': String(at) });
+      return [Math.min(at + CHUNK, file.size), file.size];
+    });
+  }
+  copyFile(from: Ref, name: string, to: Ref, o: AddFileOptions = {}) {
+    return this.bring(to, name, o, (id) => this.call('import_from', { id, page: from, name }));
+  }
+  appendFile(page: Ref, name: string, data: Uint8Array, at: number) {
+    return this.call('append_file', data, { 'x-page': encodeURIComponent(page), 'x-name': encodeURIComponent(name), 'x-offset': String(at) });
+  }
+  fillFile(page: Ref, name: string, data: Uint8Array, at: number) {
+    return this.call('append_file', data, { 'x-page': encodeURIComponent(page), 'x-name': encodeURIComponent(name), 'x-offset': String(at), 'x-fill': '1' });
   }
 
   writeFile(page: Ref, name: string, data: Uint8Array | string, replace: boolean) {

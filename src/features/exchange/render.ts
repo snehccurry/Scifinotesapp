@@ -2,12 +2,14 @@
 // so words can never turn into code, and no address from a page is loaded while it is being made.
 import { getSchema } from '@tiptap/core';
 import type { Mark, Node as PMNode, Schema } from '@tiptap/pm/model';
+import { kindOf } from '../../core/kinds';
 import { isWebLink } from '../../core/links';
 import { languageOf, languageReady, paint } from '../../editor/rich/languages';
 import { markdownRules, richExtensions } from '../../editor/rich/schema';
-import type { Embed } from '../../format/embed';
+import { readEmbed, type Embed } from '../../format/embed';
 import { makeCodec, splitFront } from '../../format/markdown';
 import type { PageMeta, Ref } from '../../storage/types';
+import { clock, cropOf, trimOf } from '../media/maths';
 
 export interface RenderOptions {
   /** The address for a picture. */
@@ -16,8 +18,10 @@ export interface RenderOptions {
   file(page: Ref, name: string): string;
   /** The page a link leads to, when it is in the same document. */
   inside(from: Ref, href: string): Ref | null;
+  /** Width by height of a picture, for the ones that are cropped. */
+  sizes?: Map<string, number>;
 }
-const PICTURE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
+const isPicture = (name: unknown): name is string => typeof name === 'string' && kindOf(name) === 'image';
 let schema: Schema | undefined;
 const pageSchema = () => (schema ??= getSchema(richExtensions(null)));
 export const anchor = (r: Ref) => `page-${[...r].reduce((h, c) => (Math.imul(h, 31) + c.codePointAt(0)!) >>> 0, 7).toString(36)}`;
@@ -46,20 +50,37 @@ export function renderPage(page: PageMeta, text: string, o: RenderOptions, doc: 
     return a;
   };
   const embed = (e: Embed) => {
-    const wide = Number(e.data.width), fig = el('figure');
-    if (PICTURE.test(e.src)) {
-      const img = el('img');
-      img.setAttribute('src', o.picture(page.ref, e.src));
-      img.alt = e.alt;
-      if (wide > 0 && wide <= 100) img.style.width = `${wide}%`;
-      fig.append(img);
-      if (['left', 'right', 'center'].includes(String(e.data.align))) fig.dataset.align = String(e.data.align);
+    const wide = Number(e.data.width), fig = el('figure'), width = wide > 0 && wide <= 100 ? `${wide}%` : '';
+    if (['left', 'right', 'center'].includes(String(e.data.align))) fig.dataset.align = String(e.data.align);
+    const picture = (name: string, alt: string) => { const i = el('img'); i.setAttribute('src', o.picture(page.ref, name)); i.alt = alt; return i; };
+    if (isPicture(e.src)) {
+      const img = picture(e.src, e.alt), crop = cropOf(e.data), shape = o.sizes?.get(sizeKey(page.ref, e.src));
+      if (crop && shape) {
+        // A window over the picture, in a way that every browser and printer knows.
+        const [x, y, w, h] = crop, box = el('div', 'crop', img), ratio = (shape * w) / h;
+        box.style.width = width || '100%';
+        if (!width) box.style.maxWidth = `${Math.round(26 * ratio)}rem`;
+        box.style.aspectRatio = String(Math.round(ratio * 1000) / 1000);
+        Object.assign(img.style, { width: `${1e4 / w}%`, left: `${(-100 * x) / w}%`, top: `${(-100 * y) / h}%` });
+        fig.append(box);
+      } else {
+        if (width) img.style.width = width;
+        fig.append(img);
+      }
     } else if (e.type === 'video' || e.type === 'audio') {
       const v = el(e.type as 'video');
       v.controls = true;
       v.preload = 'metadata';
-      v.setAttribute('src', o.file(page.ref, e.src));
-      fig.append(v, el('p', 'on-paper', `${e.type === 'video' ? 'Video' : 'Sound'}: ${e.src}`));
+      const { from, to, cut } = trimOf(e.data, Infinity), part = !cut ? '' : Number.isFinite(to) ? `, from ${clock(from)} to ${clock(to)}` : `, from ${clock(from)}`;
+      v.setAttribute('src', o.file(page.ref, e.src) + (cut ? `#t=${from}${Number.isFinite(to) ? `,${to}` : ''}` : ''));
+      if (width && e.type === 'video') v.style.width = width;
+      if (e.type === 'video' && isPicture(e.data.poster)) {
+        v.setAttribute('poster', o.picture(page.ref, e.data.poster));
+        const cover = picture(e.data.poster, '');
+        cover.className = 'on-paper';
+        fig.append(cover);
+      }
+      fig.append(v, el('p', 'on-paper', `${e.type === 'video' ? 'Video' : 'Sound'}: ${e.src}${part}`));
     } else {
       const a = el('a', '', e.src);
       a.setAttribute('href', o.file(page.ref, e.src));
@@ -122,6 +143,19 @@ export function renderPage(page: PageMeta, text: string, o: RenderOptions, doc: 
   return article;
 }
 
+const sizeKey = (page: Ref, name: string) => `${page}/${name}`;
+/** Cropped pictures need their shape before the page is drawn. */
+export async function loadSizes(page: Ref, text: string, url: (page: Ref, name: string) => string): Promise<Map<string, number>> {
+  const all = new Map<string, number>(), names = new Set(text.split('\n').map((l) => readEmbed(l.trim())).filter((e) => e && isPicture(e.src) && cropOf(e.data)).map((e) => e!.src));
+  await Promise.all([...names].map(async (n) => {
+    const i = new Image();
+    i.src = url(page, n);
+    await i.decode().catch(() => {});
+    if (i.naturalWidth && i.naturalHeight) all.set(sizeKey(page, n), i.naturalWidth / i.naturalHeight);
+  }));
+  return all;
+}
+
 /** Load the colours for the code on these pages first: drawing cannot wait. */
 export async function loadColours(texts: string[]) {
   const names = new Set(texts.flatMap((t) => [...t.matchAll(/^[ \t>\d.*+-]*(?:```+|~~~+)([^\s`{]+)/gm)].map((m) => m[1])));
@@ -148,7 +182,7 @@ export const SHEET = `
 .doc .table{overflow-x:auto}.doc table{border-collapse:collapse}
 .doc th,.doc td{border:1px solid #c6d4db;padding:.35em .7em;text-align:left;vertical-align:top}.doc th{background:#eef4f6}
 .doc [data-align=center]{text-align:center}.doc [data-align=right]{text-align:right}
-.doc img,.doc video{max-width:100%;height:auto}.doc figcaption{color:#5b6b76;font-size:.88em}
+.doc img,.doc video{max-width:100%;height:auto}.doc .crop{position:relative;overflow:hidden;max-width:100%;display:inline-block}.doc .crop img{position:absolute;max-width:none}.doc figcaption{color:#5b6b76;font-size:.88em}
 .doc nav ol{columns:2 260px}.doc nav h2{font-size:1em}
 .doc .on-paper{display:none}
 .doc .tok-keyword{color:#7a2fb0}.doc .tok-string,.doc .tok-string2{color:#0a6b3d}.doc .tok-comment{color:#64757f;font-style:italic}
@@ -156,6 +190,6 @@ export const SHEET = `
 @media print{
 .doc{font-size:11pt}.doc article+article{break-before:page;border:0;margin:0;padding:0}
 .doc h1,.doc h2,.doc h3{break-after:avoid}.doc figure,.doc tr,.doc blockquote{break-inside:avoid}
-.doc img{max-height:230mm}.doc video,.doc audio{display:none}.doc .on-paper{display:block;color:#5b6b76}
+.doc img{max-height:230mm}.doc .crop img{max-height:none}.doc video,.doc audio{display:none}.doc img.on-paper{max-height:90mm}.doc .on-paper{display:block;color:#5b6b76}
 .doc a{text-decoration:none}}
 `.trim();

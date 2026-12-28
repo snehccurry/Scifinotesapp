@@ -1,6 +1,7 @@
 // Links between pages: `[Wave equation](../Wave%20equation/page.md#p=<id>)`. The path makes them work in other
 // apps, the id makes them survive a rename or a move. See docs/DESIGN.md, "Markdown".
 import type { NotebookNode, PageMeta, Ref } from '../storage/types';
+import { kindOf } from './kinds';
 import { depthOf, isPlainName, parentOf } from './names';
 import { unescapeUrl } from './words';
 
@@ -20,6 +21,12 @@ export function linkTo(from: Ref, to: Pick<PageMeta, 'ref' | 'kind' | 'id'>): st
 
 /** Does this address lead to another page, as far as its form goes? Websites, mail and the page's files do not. */
 export const isPageLink = (href: string) => !/^[^/?#]*:|^\/\/|^files\/|^#(?!p=)/.test(href) && href !== '';
+/** A moment in one of the page's own videos or sounds: `files/lecture.mp4#t=42.5`. */
+export function momentIn(href: string): { file: string; at: number | null } | null {
+  const m = /^files\/([^/?#]+)(?:#t=(\d+(?:\.\d+)?))?$/.exec(href), file = m ? unescapeUrl(m[1]) : '';
+  return m && !/[/\\:]/.test(file) && ['video', 'audio'].includes(kindOf(file) ?? '') ? { file, at: m[2] === undefined ? null : Number(m[2]) } : null;
+}
+export const momentLink = (file: string, at: number) => `files/${escapePart(file)}#t=${Math.round(at * 10) / 10}`;
 export const isWebLink = (href: string) => /^(https?:\/\/|mailto:)\S/i.test(href);
 export const idIn = (href: string) => /#p=([\w-]+)$/.exec(href)?.[1] ?? null;
 

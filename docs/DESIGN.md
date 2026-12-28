@@ -52,6 +52,7 @@ index.html, src/                      the interface
     settings.ts, host.ts, tauri-host.ts   settings and windows; WebHost is the test double
     names.ts, links.ts                names and references; addresses of links between pages
     words.ts, find.ts, diff.ts        a page as plain words, finding in it, what changed between two texts
+    kinds.ts                          which files are pictures, videos, sounds; the same list as kinds.rs
   storage/
     types.ts                          Storage: the only way to notes
     tauri.ts, memory.ts               the real one and the test double
@@ -59,7 +60,7 @@ index.html, src/                      the interface
   format/markdown.ts, embed.ts        page text to editor document and back
   editor/
     types.ts                          PageEditor, PageContext
-    hooks.ts                          where features listen to typing, the cursor and clicked links
+    hooks.ts                          where features listen to typing, the cursor, clicked links, paste and drop
     plain/                            .txt pages (CodeMirror)
     rich/                             page.md pages (TipTap): tables, lists, code, find, links, paste
     blocks.ts                         where pictures, video, 3D and ink plug in
@@ -69,15 +70,17 @@ index.html, src/                      the interface
     Picker, SplitDialog, Preview, Float   shared: type and pick, list with a view, a page to look at, a floating bar
     drag.ts                           dragging notebooks, sections and pages
   features/index.ts                   the list of installed features, one folder each: writing, search, organize,
-                                      history, templates, exchange (import and export), rescue
-  styles/                             tokens.css, base.css, shell.css, editor.css
+                                      history, templates, media, exchange (import and export), rescue
+  styles/                             tokens.css, base.css, shell.css, editor.css, media.css
   dev/sample.ts                       made-up notes for development and pictures
 src-tauri/
-  src/                                commands.rs, exchange.rs, media.rs, system.rs, windows.rs, settings.rs, main.rs
+  src/                                commands.rs, exchange.rs, media.rs, permissions.rs, system.rs, windows.rs,
+                                      settings.rs, main.rs
   store/                              scifi-store: everything that touches notes; no window code, tests by itself
 tests/shared/                         cases that Rust and TypeScript both must pass
 tests/unit, tests/e2e                 vitest; Playwright on the real window
 tools/launch.mjs, screen.*, shots.mjs start the real app on throwaway folders; pictures
+tools/film.ts                         small videos, sounds and drawings made by code, for tests and pictures
 ```
 
 ## 4. On disk
@@ -102,6 +105,7 @@ Physics/                              notebook
 .trash/
   20261228-101530 Wave equation/      deleted things keep readable names
   20261228-101530 Wave equation.origin.json   where it was, its title and id
+  20261228-101530 swing.png           one file of a page (kind `file`); restoring puts it back with its page
 .settings.json                        the first app's settings: read once, never written
 ```
 
@@ -118,7 +122,8 @@ Physics/                              notebook
 3. Before a save replaces text, the old text goes to history if five minutes have passed, or always with `keep`. Use `keep` before anything big: replace all, restore, import over.
 4. A save names the version it started from (`rev`). If the file has changed since, nothing is written and the person chooses. The other text goes to history. The look and the write happen under one lock (`lock.rs`, an empty file in the PC's temporary folder), so two copies of the app cannot both think they were first. Other programs do not know the lock; for them the file is looked at once more right before it is replaced.
 5. Nothing is deleted by leaving a page. A picture that is no longer in the text stays in `files/`, because an earlier version may need it. A clean-up must check history first, move to the trash and ask.
-6. Big files arrive in 4 MB pieces as `files/.part-*` and get their name when complete.
+6. Big files arrive in pieces of 512 KB (bigger ones make typing and playing stutter) as `files/.part-*` and get their name when complete. Cancelling, a failure, closing the window and moving the page to the trash remove it. The line in the page is written only after the file has its name, so a page never points at half a file.
+   A recording is the one file that grows under its own name (`appendFile`, every 2 seconds): whatever happens, what was said until then can be played. Its length is written into room kept free at the start (`fillFile`, 64 bytes at most, never past the end).
 7. **Words that cannot be saved are put aside at once** (`rescue.rs`: one JSON file for each open page, in the settings folder, never among the notes), and taken away when the page is saved after all. That covers a full disk, a folder without the right to write, a conflict nobody has answered and a file that is gone. At the next start the app offers them as a page of their own, next to the page they were for. It never writes them over anything.
 8. The page in front is looked at every 3 seconds, and all pages when the window is used again. A change from outside is shown when nothing here is unsaved. A file missing twice in a row is "gone": the words stay on the screen, and `put_back` can make the page again without replacing anything.
 9. The window only closes when everything is saved, or after a yes.
@@ -144,7 +149,8 @@ GitHub-style Markdown, readable anywhere. Blocks are one ordinary line, with the
 - Tags are `#words` in the text, in both kinds of page.
 - **Links between pages**: `[Wave equation](../Wave%20equation/page.md#p=<id>)`. The path makes it work in other apps; the id makes it survive renames. To follow one: the id, else the path, else the only page with that title. When a page is next saved its paths are written fresh. Never rewrite another page just because its link target moved.
 - `[[Wave equation]]`, as other apps write it, is followed by title and kept as it is. Plain pages use this form, because a long address would be ugly in a text file.
-- **Moments in a video**: `[0:42](files/lecture%204.mp4#t=42)`, which other players understand too.
+- **Moments in a video or sound**: `[0:42](files/lecture%204.mp4#t=42)`, which other players understand too. `core/links.ts` has `momentIn` and `momentLink`. A page may keep notes about a file that is not shown on it.
+- **Facts about pictures and players** are in the comment, and only when they differ from normal: `width` (percent of the page, 10 to 100), `align` (`center`, `right`), `crop` (`[left, top, width, height]` in percent of the whole picture), `ink`; `start`, `end` (seconds), `speed` (0.25 to 3), `poster` (a picture in `files/`). Values that make no sense are ignored, never an error. **No file is ever changed for any of them.** `filesOf(embed)` names every file a block needs and `withFiles` gives them other names: when a slice adds a fact that names a file, add it there, and copying between pages works by itself.
 
 ### From the first app
 
@@ -166,6 +172,8 @@ Files are shown with `storage.fileUrl(page, name)`. In the app that is `http://m
 
 **Import** gets files from the browser's own picker or a drop, never paths. `plan.ts` decides what becomes what before anything is written, and each page is complete before the next one starts.
 
+**Media** use `addFile` (a file from the browser, with progress and `signal`), `copyFile` (from another page), `appendFile`, `fillFile` and `trashFile`. `host.revealFile` and `host.openFile` show a file in File Explorer or open it in the app Windows uses for it; Rust checks that it is one page's own file and that it is a picture, video or sound. SVG is never opened that way, because a browser would run what is in it.
+
 Errors are `StoreError` with a `code`: `badRef`, `notFound`, `conflict`, `plainPage`, `cancelled`, `io`. Messages are already fit to show.
 
 Several windows: each has its own `App`. Settings are held in Rust and sent to every window. Changes to notebooks are announced with `host.announce`, and open pages follow. Rust owns window places and which page each window shows.
@@ -181,6 +189,9 @@ Everything pasted, dropped, imported or found in the notes folder is untrusted.
 - **Pasted HTML** is only ever read by ProseMirror's parser into the known nodes, in a document that is not live. Never use `innerHTML` with anything from a page. SVG is only shown through `<img>`.
 - **File types** are a fixed list in `store/src/kinds.rs`. Parsers for models and drawings must limit sizes and counts, and fail with a message.
 - **Windows**: no navigation away, no new browser windows, and only the permissions in `capabilities/default.json`.
+- **Microphone** (`src-tauri/src/permissions.rs`): every request is refused, except one for the microphone within 20 seconds after someone pressed Record (`host.allowMicrophone`). The yes counts once and is not remembered by the browser engine. The red light with Stop stays in every page of that window for as long as the microphone is on.
+- **Pictures of the screen** only through the browser engine's own list (`getDisplayMedia`): the person picks a window or screen, one picture is taken, and the stream ends. There is no code of ours that can look at the screen, so nothing can be captured by surprise.
+- **What comes in with a paste** (`features/media/clip.ts`): words win over the picture that Word and Excel put beside them; pictures on websites are left behind with a message and never loaded.
 - A development build refuses to start without `SCIFINOTES_HOME`. The test launcher refuses the real notes folder.
 
 ## 7. Look
@@ -240,8 +251,12 @@ An instrument you see through: ink-blue or smoke, hairlines, small corners, one 
 | `/`, `[[`, `#` | Insert menu, link to a page, tag | done |
 | Ctrl+Enter, Alt+Enter | Tick a to-do item or leave code and tables; follow the link at the cursor | done |
 | Ctrl+Shift+H | Page history | done |
-| Ctrl+Shift+M | Add a picture, video or sound | 2 |
-| Space, J, L, M, C (video has the focus) | Play, back, forward, note this moment, capture frame | 2 |
+| Ctrl+Shift+M, Ctrl+Alt+R | Add a picture, video or sound; record a voice note, or stop | done |
+| F8, F9 | Play or pause, note this moment: also while typing | done |
+| Space, Tab (a block is selected) | Play or full view; go to its buttons | done |
+| Space or K, Left, Right, J, L, `,` `.`, Home, End (in a player) | Play; 5 seconds, 10 seconds, one frame, start, end | done |
+| M, N, C, F (in a player) | Sound off, note this moment, save it as a picture, whole screen | done |
+| Arrows, + -, 0, F (full view) | Next picture, zoom, fit, whole screen | done |
 | Ctrl+Shift+D | New 3D drawing | 3 |
 | Ctrl+Shift+I | New ink drawing | 4 |
 | Ctrl+Shift+Delete, Ctrl+Shift+B | Trash, back up now | 4 |
@@ -252,13 +267,17 @@ Studios (3D and ink) take single letters while they are open and must show them 
 
 A feature is a folder in `src/features/<name>/` with `index.ts` exporting `install(app)`, added to the list in `features/index.ts`. It may use:
 
-- `registerBlock({ type, name, create(ctx) })`: draws embeds of one type. `ctx.get()`, `ctx.set(change)`, `ctx.remove()`, `ctx.page.ref()`, `ctx.page.fileUrl(name)`, `ctx.page.storage`.
+- `registerBlock({ type, name, create(ctx) })`: draws embeds of one type. `ctx.get()`, `ctx.set(change)`, `ctx.remove()`, `ctx.select()`, `ctx.pos()`, `ctx.editor`, `ctx.editable`, `ctx.page.ref()`, `ctx.page.fileUrl(name)`, `ctx.page.storage`. The view may give `enter()` (Tab on the selected block: go to its controls) and `open()` (Space). Put `data-hold` on anything inside that is dragged itself.
+- `addFiles(tab, sources, { at?, more? })` from `features/media/add.ts`: copy files into a page with progress and cancel and put a block for each. It asks on a plain page, finds its place again after typing, renames and moves, and works when the tab is closed. `putOn(page, blocks)` puts blocks for files that are there already.
+- `pictureLayers` in `features/media/picture.tsx`: draw over a picture, such as ink. Gets the crop; the layer must fill the same box. Call `refresh(name)` after replacing a file.
 - `registerRichPart({ extensions, markdown })`: new editor nodes **with** their Markdown reader and writer, and a round-trip test.
 - `registerInsert({ id, title, words, icon, order, run(ctx) })`: a line in the insert menu (`/`, and the plus on every page). `ctx` has `app`, `tab`, `editor`, `page` and `embed({ type, src, alt, data })`. Words have an `order` of 0 to 99, media from 100. On a plain page the app asks first and `run` gets the new page.
 - `ensureRich(tab)`: the page's ref when it can hold pictures and drawings, after asking to turn a plain page into one. Null when the answer was no. Use the ref it gives back: the old one is gone.
 - `registerCommands(...)`, `addPanel(name, Component)` (opens when `app.panel.value = name`), `slots.appMenu`, `slots.palette`.
+- A panel is a modal dialog: menus and messages outside it cannot be reached while it is open. Put buttons and answers inside the panel.
 - `addPageTool`, `addPageBar` (above the page, stays while it scrolls), `addPageFoot` (below the words), `addOverlay` (floats over the window), `addNodeMenu` (menus of notebooks, sections and pages), `addNewMenu`.
-- `addEditorHooks({ key, change, follow })`: typing, the cursor and clicked links, the same for both editors.
+- `addEditorHooks({ key, change, follow, paste, drop })`: typing, the cursor, clicked links and what comes in, the same for both editors.
+- `app.beforeClose` (functions that may keep the window open) and `app.onMoved` (a page got another place: follow it).
 - `editorOf(tab)`: the editor of a tab, `PageEditor` in `editor/types.ts`. `setText` does not count as an edit; tell `session.edit` yourself. `app.settings.value.more.<name>`: small remembered things.
 - `app.change(work)`: anything that changes notebooks; it reads the lists again and shows what went wrong. `app.ask`, `app.tell`.
 
@@ -275,12 +294,15 @@ They are built one after another. A slice may improve the shell, but keeps the c
 ### Slice 1: writing (done)
 Tables, to-do lists, code with colours, a bar over the selection, the insert menu, links between pages with backlinks, tags, find and replace, search over everything, page history, templates, import, export as files, as a web page and as a PDF, turning a plain page into a page, moving and dragging, and everything under "Rules for writing".
 - Left out on purpose: patterns (regular expressions) in find, because they can hang the window on a long page; the dates of imported files, because a page is as old as it is in these notes.
-- For slice 2: pasting an embed from another page keeps its line but does not bring its file along. Copy the file with `addFile` when `src` is not in this page.
 
-### Slice 2: pictures, video and sound
-Paste, drop and pick through one importer with progress and cancel. Pictures: resize, align, caption, crop (keeps the original), full view, a picture of part of the screen if it can be done safely. Video and sound: player made from the meter's segments, poster, trim points, speed, notes tied to a moment, capture the frame as a picture, voice notes. Formats Windows cannot play get a clear message and stay attached.
-- Contract it adds: `addFiles(page, files, at?)`; block types `image`, `video`, `audio`. `data` for an image: `width` (percent), `align`, `crop`, `ink` (name of an ink file laid over it, drawn by slice 4). For video and audio: `start`, `end`, `speed`, `poster`.
-- Files: `features/media`, `store/src/{kinds,transfer}.rs`, `src-tauri/src/capture.rs`.
+### Slice 2: pictures, video and sound (done)
+One importer for paste, drop and pick, with progress and cancel. Pictures: width, side, caption, crop, full view with zoom, copy, a picture of a window. Video and sound: a player with the meter's segments, cover, trim, speed, notes tied to a moment, a moment saved as a picture, keep in view while the page scrolls, whole screen. Voice notes. A list of all files of a page. Blocks copied to another page bring their files. Missing files and files Windows cannot play say so and can be put right.
+- `features/media`: `add.ts` the importer; `clip.ts` what was pasted or dropped; `block.tsx` what all three have in common; `picture.tsx`, `player.tsx`, `timeline.tsx`; `maths.ts` every sum, with no drawing in it.
+- Which formats play depends on Windows and the browser engine. Never decide by the name: try, and show the card when it fails. A video whose picture cannot be shown still plays its sound.
+- The two trim handles and the crop are only facts in the page. There is no way to cut a file, on purpose: this app never changes the original.
+- Left out on purpose: a picture of part of the screen taken by our own code (`capture.rs`). It would have to see the whole screen first. The engine's own list plus the crop panel does the same without that.
+- Left out on purpose: changing the size of a file or converting it, recording the screen as a video, and words under a video (subtitles).
+- The player's pictures come from a real window with small made-up files only (VP8 and Opus). MP4 and others were not tried with a real recording.
 
 ### Slice 3: 3D drawings
 The studio: strokes in space on a movable plane, solid shapes, extrude or turn a sketch into a solid, move, rotate, scale, snap, duplicate, group, colours and materials, lights, undo and redo, orbit, pan, zoom, saved views, labels, import `.glb` `.obj` `.stl`, export `.glb` `.stl` and a picture. Mouse, touch, pen and keyboard. In the page it is its picture until clicked; at most one live 3D context at a time, freed on leaving.

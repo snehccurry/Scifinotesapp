@@ -5,7 +5,7 @@ import { Float } from '../../app/Float';
 import { editorOf } from '../../app/PageView';
 import { best, Picker, type HitGroup } from '../../app/Picker';
 import type { App } from '../../core/app';
-import { isPageLink, isWebLink, pagesOf } from '../../core/links';
+import { isPageLink, isWebLink, momentIn, pagesOf } from '../../core/links';
 import { parentOf } from '../../core/names';
 import { unescapeUrl } from '../../core/words';
 import type { EditorHooks } from '../../editor/hooks';
@@ -72,6 +72,7 @@ export function linkClicks(app: App): EditorHooks {
   return {
     follow(ed, href, at, straight) {
       if (href.startsWith('#') && !href.startsWith('#p=')) return; // a tag: the search has its own answer
+      if (momentIn(href)) return; // a moment in a video: the media has its own answer
       const here = ed.page.ref();
       if (ed.page.target(href)) return void app.goTo(here, href, straight && !app.host.page);
       const wiki = /^\[\[([^|\]]+)/.exec(href)?.[1], page = wiki !== undefined || isPageLink(href);

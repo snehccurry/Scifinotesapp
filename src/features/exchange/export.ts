@@ -2,7 +2,7 @@ import type { App } from '../../core/app';
 import type { Export } from '../../core/host';
 import { depthOf, isInside } from '../../core/names';
 import type { PageMeta, Ref } from '../../storage/types';
-import { anchor, loadColours, renderPage, SHEET } from './render';
+import { anchor, loadColours, loadSizes, renderPage, SHEET } from './render';
 
 export type Kind = 'folder' | 'html' | 'pdf';
 export interface ExportOptions { onStep?(done: number, of: number, title: string): void; signal?: AbortSignal; paper?: 'a4' | 'letter' }
@@ -37,8 +37,8 @@ async function document_(app: App, node: Ref, o: ExportOptions, doc: Document, h
     stopped(o);
     o.onStep?.(i, pages.length, p.title);
     const d = await app.storage.readPage(p.ref);
-    await loadColours([d.text]);
-    await each(renderPage(p, d.text, { ...how, inside }, doc));
+    const [sizes] = await Promise.all([loadSizes(p.ref, d.text, (r, n) => app.storage.fileUrl(r, n)), loadColours([d.text])]);
+    await each(renderPage(p, d.text, { ...how, inside, sizes }, doc));
   }
   return pages.length;
 }

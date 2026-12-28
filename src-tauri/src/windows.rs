@@ -40,6 +40,7 @@ fn build(app: &AppHandle, label: &str, url: String, title: &str, size: (f64, f64
         .on_navigation(|u| matches!(u.host_str(), Some("tauri.localhost")) || (cfg!(debug_assertions) && u.host_str() == Some("127.0.0.1")))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
+    crate::permissions::guard(&w);
     if let Some(b) = bounds.filter(|b| on_screen(app, b)) {
         w.set_position(PhysicalPosition::new(b.x, b.y))?;
         w.set_size(PhysicalSize::new(b.w, b.h))?;

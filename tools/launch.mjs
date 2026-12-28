@@ -26,7 +26,7 @@ export function throwaway(name) {
 }
 
 /**
- * @param {{ home?: string, config?: string, settings?: object, env?: Record<string, string> }} [o]
+ * @param {{ home?: string, config?: string, settings?: object, env?: Record<string, string>, browserArgs?: string }} [o]
  */
 export async function launch(o = {}) {
   if (!fs.existsSync(exe)) throw new Error(`Build the app first (npm run build). Not found: ${exe}`);
@@ -38,7 +38,7 @@ export async function launch(o = {}) {
   const port = await freePort();
   const app = spawn(exe, [], {
     stdio: 'ignore',
-    env: { ...process.env, ...o.env, SCIFINOTES_HOME: home, SCIFINOTES_SETTINGS: config, SCIFINOTES_NO_FOCUS: '1', WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
+    env: { ...process.env, ...o.env, SCIFINOTES_HOME: home, SCIFINOTES_SETTINGS: config, SCIFINOTES_NO_FOCUS: '1', WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} ${o.browserArgs ?? ''}`.trim() },
   });
   let ended = false;
   const exit = new Promise((done) => app.once('exit', (code) => { ended = true; done(code); }));

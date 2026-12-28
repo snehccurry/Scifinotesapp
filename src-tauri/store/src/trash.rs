@@ -6,7 +6,7 @@ use crate::files;
 use crate::history;
 use crate::meta::{self, Card};
 use crate::names::*;
-use crate::store::{dirs, is_page, Store};
+use crate::store::{dirs, is_page, Store, FILES_DIR};
 use crate::time;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -31,7 +31,7 @@ struct Origin {
 pub struct TrashItem {
     pub id: String,
     pub title: String,
-    /// `notebook`, `section` or `page`.
+    /// `notebook`, `section`, `page`, or `file` for one picture, video or sound of a page.
     pub kind: String,
     /// Where it was. Empty for things the first app deleted, which did not write it down.
     pub from: String,
@@ -51,9 +51,17 @@ fn plain_title(id: &str) -> String {
     if stamped { id[16..].to_string() } else { id.to_string() }
 }
 
+/// `Notebook/Section/Page/files/film.mp4`: the page, and the name of the file.
+fn file_in(from: &str) -> Option<(&str, &str)> {
+    let (page, name) = from.rsplit_once(&format!("/{FILES_DIR}/"))?;
+    (parts(page).ok()?.len() == 3 && check_file_name(name).is_ok() && !name.contains('/')).then_some((page, name))
+}
+
 fn guess(p: &Path) -> &'static str {
     if is_page(p) {
         "page"
+    } else if p.is_file() {
+        "file"
     } else if dirs(p).iter().any(|d| !is_page(&p.join(d))) {
         "notebook"
     } else {
@@ -98,6 +106,7 @@ impl Store {
             let _ = fs::remove_file(with(&to, ORIGIN));
             return Err(e.into());
         }
+        self.drop_imports(r, &to);
         if to.is_file() {
             history::merge(&dir.join(history::DIR).join(&name), &with(&to, HISTORY));
         }
@@ -107,16 +116,36 @@ impl Store {
         self.describe_trash(&to)
     }
 
+    /// Move one of a page's files to the trash. The page itself is not changed, so the app asks first when the file
+    /// is still on it.
+    pub fn trash_file(&self, page: &str, name: &str) -> Result<TrashItem> {
+        let _one = self.hold();
+        let from = self.file_path(page, name)?;
+        let bin = self.bin();
+        fs::create_dir_all(&bin)?;
+        let at = files::now_ms();
+        let (stem, ext) = split_ext(name);
+        let to = bin.join(free_name(&bin, &format!("{} {stem}", &time::stamp(at)[..15]), ext, None));
+        let origin = Origin { v: 1, from: format!("{page}/{FILES_DIR}/{name}"), at, card: Card::default() };
+        files::write_atomic(&with(&to, ORIGIN), serde_json::to_string_pretty(&origin).unwrap_or_default().as_bytes())?;
+        if let Err(e) = files::rename_retry(&from, &to) {
+            let _ = fs::remove_file(with(&to, ORIGIN));
+            return Err(e.into());
+        }
+        self.describe_trash(&to)
+    }
+
     fn describe_trash(&self, p: &Path) -> Result<TrashItem> {
         let id = p.file_name().unwrap_or_default().to_string_lossy().to_string();
         let o: Option<Origin> = fs::read(with(p, ORIGIN)).ok().and_then(|b| serde_json::from_slice(&b).ok());
-        let o = o.filter(|o| parts(&o.from).is_ok());
+        let o = o.filter(|o| parts(&o.from).is_ok() || file_in(&o.from).is_some());
         let kind = match &o {
+            Some(o) if file_in(&o.from).is_some() => "file",
             Some(o) => ["notebook", "section", "page"][parts(&o.from)?.len() - 1],
             None => guess(p),
         };
         let name = o.as_ref().map(|o| last_of(&o.from).to_string()).unwrap_or_else(|| plain_title(&id));
-        let stem = if p.is_file() { split_ext(&name).0.to_string() } else { name };
+        let stem = if p.is_file() && kind != "file" { split_ext(&name).0.to_string() } else { name };
         Ok(TrashItem {
             title: o.as_ref().and_then(|o| o.card.title.clone()).unwrap_or(stem),
             kind: kind.into(),
@@ -146,6 +175,9 @@ impl Store {
         let _one = self.hold();
         let p = self.trashed(id)?;
         let item = self.describe_trash(&p)?;
+        if item.kind == "file" {
+            return self.restore_file(&p, &item.from);
+        }
         let name = if item.from.is_empty() { plain_title(id) } else { last_of(&item.from).to_string() };
         let parent = match item.kind.as_str() {
             "notebook" => String::new(),
@@ -169,6 +201,18 @@ impl Store {
         }
         let _ = fs::remove_file(with(&p, ORIGIN));
         Ok(join_ref(&parent, &free))
+    }
+
+    /// A file goes back to its page. Gives the page. When the name is taken by now it gets a number, and nothing is replaced.
+    fn restore_file(&self, p: &Path, from: &str) -> Result<String> {
+        let gone = || StoreError::missing("The page this file belongs to is gone. Put the page back first.");
+        let (page, name) = file_in(from).ok_or_else(gone)?;
+        let dir = self.page_path(page).ok().filter(|d| d.is_dir()).ok_or_else(gone)?.join(FILES_DIR);
+        fs::create_dir_all(&dir)?;
+        let (stem, ext) = split_ext(name);
+        files::rename_retry(p, &dir.join(free_name(&dir, stem, ext, None)))?;
+        let _ = fs::remove_file(with(p, ORIGIN));
+        Ok(page.to_string())
     }
 
     /// Delete for good. The app asks first, every time.

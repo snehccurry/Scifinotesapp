@@ -85,7 +85,7 @@ Python standard library only: tkinter for the window, plain text files for stora
 
 ## The next version
 
-Sci-fi Notes 2 is being built in `src/` and `src-tauri/`: the same notebooks and the same files. Working now: rich pages with tables, to-do lists and coloured code, links between pages, tags, search over everything, page history, templates, import, and export to files, a web page or PDF. Pictures, video and 3D drawings are next. It isn't released yet. [docs/DESIGN.md](docs/DESIGN.md) has the plan, the file format and the build commands.
+Sci-fi Notes 2 is being built in `src/` and `src-tauri/`: the same notebooks and the same files. Working now: rich pages with tables, to-do lists and coloured code, links between pages, tags, search over everything, page history, templates, import, and export to files, a web page or PDF. Pages hold pictures, videos, sounds and voice notes: drop them in, crop and size them, write notes tied to a moment, and choose which part is played. The files themselves are never changed. 3D drawings are next. It isn't released yet. [docs/DESIGN.md](docs/DESIGN.md) has the plan, the file format and the build commands.
 
 ## Credits
 

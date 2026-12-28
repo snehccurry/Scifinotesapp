@@ -38,6 +38,7 @@ fn nothing_is_lost_or_half_written() {
     let rich = s.create_page(&sec, "Rich", Kind::Rich, "good words").unwrap();
     let plain = s.create_page(&sec, "Plain", Kind::Plain, "good words").unwrap();
     s.write_file(&rich.r, "a.scene.json", b"{\"v\":1}", true).unwrap();
+    s.write_file(&rich.r, "Voice.webm", b"what was said", false).unwrap();
     let before = all(&dir);
     for room in [0, 3, 12] {
         for r in [&rich.r, &plain.r] {
@@ -54,6 +55,8 @@ fn nothing_is_lost_or_half_written() {
         let id = s.import_begin(&rich.r, "film.mp4").unwrap();
         full(s.import_chunk(&id, 0, b"0123456789"));
         s.import_cancel(&id);
+        // A recording keeps every whole piece and nothing of the one that did not fit.
+        full(s.append_file(&rich.r, "Voice.webm", 13, b" and what came next"));
         space(None);
         // Versions of the good words may have been added; everything that was there still is.
         let now = all(&dir);
