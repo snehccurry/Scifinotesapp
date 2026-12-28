@@ -231,7 +231,8 @@ pub fn head(r: &Request<'_>, name: &str) -> Result<String> {
 #[tauri::command(async)]
 pub fn write_file(s: S, request: Request<'_>) -> Result<FileInfo> {
     let (page, name) = (head(&request, "x-page")?, head(&request, "x-name")?);
-    s.store().write_file(&page, &name, raw(&request)?, head(&request, "x-replace")? == "1")
+    let (replace, keep) = (head(&request, "x-replace")? == "1", head(&request, "x-keep")? == "1");
+    s.store().write_file_keeping(&page, &name, raw(&request)?, replace, keep)
 }
 #[tauri::command(async)]
 pub fn import_begin(s: S, page: &str, name: &str) -> Result<String> {

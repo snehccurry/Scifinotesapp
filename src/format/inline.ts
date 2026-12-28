@@ -3,7 +3,7 @@
 // signs that mean something at the start of a line. Words are never changed here: a letter that would confuse a
 // reader is written as its number instead ("&#116;"), which every Markdown reader shows as the letter.
 import { Mark, type Node as PMNode } from '@tiptap/pm/model';
-import { keptAt } from './kept';
+import { keptAt, styledNote } from './kept';
 
 /** How the marks that are pairs of signs are written, normally and right after another pair of the same sign. */
 const PAIRS: Record<string, [string, string]> = { bold: ['**', '__'], italic: ['*', '_'], strike: ['~~', '~~'] };
@@ -20,6 +20,10 @@ export interface InlineOptions {
   heading?: boolean;
   /** The words come right after the box of a to-do item. */
   boxed?: boolean;
+  /** The first words of a list item without a box. */
+  item?: boolean;
+  /** Whether a line like this, with HTML at its start, is read as something other than words. `first`: nothing is above it. */
+  html?(line: string, first: boolean): boolean;
 }
 
 const space = (c: string) => c === '' || /\s/.test(c);
@@ -27,6 +31,11 @@ const sign = (c: string) => /[\p{P}\p{S}]/u.test(c);
 /** A space that does not break. */
 const HARD = '\u00a0';
 const number = (c: string) => `&#${c.codePointAt(0)};`;
+/**
+ * A line that begins with `<!-- a note -->` or `<div>` is nothing but HTML for Markdown, up to its last word. A space
+ * without any width before it keeps it a line of words, in every program. The reader drops it again.
+ */
+export const STILL_WORDS = '&#8203;';
 
 /** Every sign that would be read as something other than itself. */
 export function escapeText(t: string, o: { starts?: boolean; ends?: boolean } = {}): string {
@@ -73,14 +82,19 @@ function keptIn(parent: PMNode, o: InlineOptions): [number, number][] {
   // A no-break space at the start of a line is written as `&#160;`, and a formula cannot be on lines of its own behind that.
   const box = o.boxed ? '[ ] ' : '', words = box + plain(parent).replace(/^ *\u00a0(?=[ \u00a0]*\$\$)/gm, (x) => OTHER.repeat(x.length)), s = o.oneLine ? words.replace(/\n/g, OTHER) : words, out: [number, number][] = [];
   if (!/[$[^]/.test(s)) return out;
+  const free = (at: number) => !parent.nodeAt(at - box.length)!.marks.some((m) => m.type.name === 'link');
+  let close = -1; // the `]` of a note with styles in it
   for (let at = box.length; at < s.length; at++) {
-    const long = keptAt(s, at), text = s.slice(at, at + long), marks: (readonly Mark[])[] = [];
-    if (!long || text.includes(OTHER)) continue;
-    let ours = false; // a line break of the app itself, which only a formula on its own lines goes without
-    parent.nodesBetween(at - box.length, at - box.length + long, (n) => { if (n.isText) marks.push(n.marks); else ours ||= !n.attrs.source; });
-    if (marks.some((m) => !Mark.sameSet(m, marks[0])) || (ours && !(text.startsWith('$$') && (!at || s[at - 1] === '\n')))) continue;
-    out.push([at - box.length, at - box.length + long]);
-    at += long - 1;
+    const keep = (long: number) => { out.push([at - box.length, at - box.length + long]); at += long - 1; };
+    if (at === close) { keep(1); continue; }
+    const long = keptAt(s, at, s.length, o.item), text = s.slice(at, at + long), marks: (readonly Mark[])[] = [];
+    if (long && !text.includes(OTHER)) {
+      let ours = false; // a line break of the app itself, which only a formula on its own lines goes without
+      parent.nodesBetween(at - box.length, at - box.length + long, (n) => { if (n.isText) marks.push(n.marks); else ours ||= !n.attrs.source; });
+      if (marks.every((m) => Mark.sameSet(m, marks[0])) && (!ours || (text.startsWith('$$') && (!at || s[at - 1] === '\n')))) { keep(long); continue; }
+    }
+    const end = at + styledNote(s, at) - 1;
+    if (end > at && [at, at + 1, end].every(free)) { close = end; keep(2); }
   }
   return out;
 }
@@ -133,6 +147,7 @@ export function writeInline(parent: PMNode, o: InlineOptions): string {
     const last = out.at(-1);
     if (last?.kind === 'text' && /(?:^|[^\\])(?:\\\\)*!$/.test(last.s)) last.s = last.s.replace(/!$/, '\\!');
   };
+  const html: number[] = []; // where a line begins with some
   let lead: Piece | null = null; // spaces at the start of a line that leave room for a sign after them
   const lasts = (m: Mark, k: number) => { let n = k; while (n < pieces.length && pieces[n].marks.some((x) => x.eq(m))) n++; return n; };
   pieces.forEach((p, k) => {
@@ -164,6 +179,7 @@ export function writeInline(parent: PMNode, o: InlineOptions): string {
     if (p.node) {
       const s = o.node(p.node, parent, p.i);
       if (/^\[(?!\[)/.test(s)) noPicture();
+      if (s.startsWith('<') && !o.oneLine && (out.length ? /\n {0,3}$/.test(out.at(-1)!.s) : !o.boxed)) html.push(out.length);
       return put('other', s);
     }
     if (code) {
@@ -185,18 +201,23 @@ export function writeInline(parent: PMNode, o: InlineOptions): string {
   });
   shut(0, parent.childCount);
 
-  // A pair of signs only counts beside the right letters. Where it would not, the letter outside becomes its number.
-  for (let a = 0; a < out.length; a++) {
-    const { kind, s } = out[a];
-    if (kind !== 'open' && kind !== 'close') continue;
-    let b = a;
-    while (out[b + 1]?.kind === kind && out[b + 1].s[0] === s[0]) b++;
-    const before = [...(out[a - 1]?.s ?? '')].at(-1) ?? '', after = [...(out[b + 1]?.s ?? '')][0] ?? '';
-    const low = s[0] === '_', letter = (c: string) => !space(c) && !sign(c);
-    if (kind === 'open' && letter(before) && (sign(after) || low) && out[a - 1].kind === 'text') out[a - 1].s = out[a - 1].s.slice(0, -before.length).replace(/(?<!\\)_$/, '\\_') + number(before);
-    if (kind === 'close' && letter(after) && (sign(before) || low) && out[b + 1].kind === 'text') out[b + 1].s = number(after) + out[b + 1].s.slice(after.length).replace(/^_/, '\\_');
-    a = b;
+  // A pair of signs only counts beside the right letters. Where it would not, the letter outside becomes its number. That
+  // begins and ends with a sign, so the pair on its other side has to look again.
+  for (let more = true; more;) {
+    more = false;
+    for (let a = 0; a < out.length; a++) {
+      const { kind, s } = out[a];
+      if (kind !== 'open' && kind !== 'close') continue;
+      let b = a;
+      while (out[b + 1]?.kind === kind && out[b + 1].s[0] === s[0]) b++;
+      const before = [...(out[a - 1]?.s ?? '')].at(-1) ?? '', after = [...(out[b + 1]?.s ?? '')][0] ?? '';
+      const low = s[0] === '_', letter = (c: string) => !space(c) && !sign(c);
+      if (kind === 'open' && letter(before) && (sign(after) || low) && out[a - 1].kind === 'text') { out[a - 1].s = out[a - 1].s.slice(0, -before.length).replace(/(?<!\\)_$/, '\\_') + number(before); more = true; }
+      if (kind === 'close' && letter(after) && (sign(before) || low) && out[b + 1].kind === 'text') { out[b + 1].s = number(after) + out[b + 1].s.slice(after.length).replace(/^_/, '\\_'); more = true; }
+      a = b;
+    }
   }
+  for (const a of html) if (o.html?.(out.slice(a).map((x) => x.s).join('').split('\n')[0], !a)) out[a].s = STILL_WORDS + out[a].s;
   // "$5 and 6$" is no formula here, so the reader must not see one either, nor look for the end of one further down.
   let all = out.map((x) => x.s).join(''), at = all.length;
   for (let a = out.length - 1; a >= 0; a--) {

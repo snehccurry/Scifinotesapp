@@ -4,7 +4,7 @@ import { DOMParser as PMParser, Fragment, Slice, type Node as PMNode, type Schem
 import { Plugin, TextSelection } from '@tiptap/pm/state';
 import * as pt from '@tiptap/pm/tables';
 import type { MarkdownIt, Token } from 'markdown-it';
-import { words, type MarkdownRule } from '../../format/markdown';
+import { lined, words, type MarkdownRule } from '../../format/markdown';
 
 const SIDES = ['left', 'center', 'right'];
 const side = (v: unknown) => (SIDES.includes(String(v)) ? String(v) : null);
@@ -14,7 +14,7 @@ export function flat(content: Fragment, schema: Schema): PMNode[] {
   const out: PMNode[] = [];
   const add = (nodes: Fragment) => {
     if (out.length && nodes.size) out.push(schema.nodes.hardBreak.create());
-    nodes.forEach((n) => { if (n.isText) out.push(n.mark(n.marks)); else if (n.type.isInline) out.push(n); });
+    nodes.forEach((n) => { if (n.isText) out.push(...lined(n)); else if (n.type.isInline) out.push(n); });
   };
   content.forEach((n) => {
     if (n.isInline) { if (out.at(-1)?.isBlock) add(Fragment.from(n)); else out.push(n); } else if (n.isTextblock) add(n.content);
@@ -69,10 +69,10 @@ const Table = Node.create({
   },
   addProseMirrorPlugins() {
     return [
-      pt.tableEditing(),
       new Plugin({
         props: {
-          // Several lines pasted into a cell stay in that cell.
+          // Several lines pasted into a cell stay in that cell. The table tools, asked next, would put paragraphs of
+          // another program into the cells beside it, in place of the words there.
           handlePaste(view, _e, slice) {
             const { state } = view;
             if (!pt.isInTable(state) || state.selection instanceof pt.CellSelection || hasTable(slice.content)) return false;
@@ -80,6 +80,9 @@ const Table = Node.create({
             return true;
           },
         },
+      }),
+      pt.tableEditing(),
+      new Plugin({
         // The first row is the heading, whatever was added or taken away.
         appendTransaction(trs, _old, state) {
           if (!trs.some((t) => t.docChanged)) return null;
@@ -91,7 +94,7 @@ const Table = Node.create({
               let c = at + 1;
               row.forEach((x) => {
                 const want = r === 0 ? tableHeader : tableCell;
-                if (x.type !== want) tr.setNodeMarkup(c, want);
+                if (x.type !== want) tr.setNodeMarkup(c, want, x.attrs);
                 c += x.nodeSize;
               });
               at += row.nodeSize;
@@ -104,7 +107,8 @@ const Table = Node.create({
     ];
   },
 });
-const hasTable = (f: Fragment) => { let yes = false; f.descendants((n) => { yes ||= n.type.name.startsWith('table'); return !yes; }); return yes; };
+/** Cells without a row are paragraphs: the editor's reader found no other place for them here. */
+const hasTable = (f: Fragment) => { let yes = false; f.descendants((n) => { yes ||= /^table(?:Row)?$/.test(n.type.name); return !yes; }); return yes; };
 
 /** Enter goes to the cell below, and makes a row when there is none. */
 function down(editor: Editor): boolean {

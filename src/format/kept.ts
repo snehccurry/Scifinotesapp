@@ -1,10 +1,15 @@
 // Small pieces that other note apps read as more than words: formulas ($x^2$ and $$...$$), marks for footnotes ([^1])
-// and call-outs ([!note]), boxes with another sign ([-], [?]), and links to a file on this computer. Here they are
+// and call-outs ([!note]), boxes with another sign ([-], [?]) or a letter (- [i]), a list of the headings ([TOC]), the
+// source of something said ([@smith2020]), and links to a file on this computer. Here they are
 // ordinary words, and they stand in the file exactly as they were written, without a backslash before their signs. The
 // reader and the writer both ask `keptAt`, so neither ever takes something for a piece that the other does not.
 import type { MarkdownIt } from 'markdown-it';
 
 const PIECE = /\[\^[^\s[\]\\`]+\](?!\()|\[!\p{L}[^[\]\\`\n]*\](?!\()|\^\[[^[\]\\`*_~<&$\n]+\](?!\()|\[[^\p{L}\p{N}\s[\]\\`*_~<&$^]\](?![([:])|\[[^[\]\\`*_~<&$\n]+\]\(file:[^\s()<>\\]*\)/uy;
+/** `[TOC]`, and `[@smith2020]` or `[see @smith2020, p. 3]`. */
+const SOURCE = /\[(?:TOC|toc|(?:[^[\]\\`*_~<&$\n@]*[\s-])?@(?:[^[\]\\`*_~<&$\n]|(?<=[\p{L}\p{N}])_(?=[\p{L}\p{N}]))+)\](?![([:])/uy;
+/** A box with a letter in it, only at the start of a list item. With an x it is a to-do of this app. */
+const BOX = /^\[(?![xX])\p{L}\](?=\s)/u;
 /** Between two dollars these are far more often a price and some other sign: "**it costs $5** and not 6$". */
 const NO_FORMULA = /`|\*\*|~~|\]\(|<br/;
 /** Lines that Markdown takes for something else, or for the end of these words. */
@@ -12,12 +17,18 @@ const NEW_PART = /^\s*$|^[ \t]{0,3}(?:[-+*](?:\s|$)|\d{1,9}[.)](?:\s|$)|#{1,6}(?
 /** Lines that are nothing but `$$`. Only between two of those there may be empty lines, but no other parts of a page. */
 const OWN_LINES = /^\$\$[ \t]*\n(?![\s\S]*\n(?:#{1,6} |```|!?\[[^\n]*<!--))[\s\S]*\n[ \t]*\$\$$/;
 
-/** How long the piece is that starts here, or 0. */
-export function keptAt(text: string, at: number, end = text.length): number {
+/** How long the piece is that starts here, or 0. `item`: the text is the first of a list item. */
+export function keptAt(text: string, at: number, end = text.length, item = false): number {
   if (text[at] === '$') return text[at - 1] === '$' ? 0 : formula(text, at, end);
-  PIECE.lastIndex = at;
-  const long = text[at] === '[' || text[at] === '^' ? PIECE.exec(text)?.[0].length ?? 0 : 0;
+  if (text[at] !== '[' && text[at] !== '^') return 0;
+  PIECE.lastIndex = SOURCE.lastIndex = at;
+  const long = (PIECE.exec(text) ?? SOURCE.exec(text) ?? (item && !at ? BOX.exec(text) : null))?.[0].length ?? 0;
   return at + long <= end ? long : 0;
+}
+
+/** How long the note is that starts here, `^[words *with* styles]`, or 0. Only its `^[` and `]` stay as they are. */
+export function styledNote(text: string, at: number): number {
+  return text[at] === '^' && text[at + 1] === '[' ? /^\^\[[^[\]\\\n]+\](?![([])/.exec(text.slice(at))?.[0].length ?? 0 : 0;
 }
 
 function formula(text: string, at: number, end: number): number {
@@ -95,9 +106,14 @@ export function readKept(md: MarkdownIt) {
       } else tokens[i + 1].content = tokens[i + 1].content.replace(/^[ \t\n]+/, '');
     }
   });
+  const items = new WeakSet<object>(); // the words that begin a list item
+  md.core.ruler.before('inline', 'scifi_items', ({ tokens }) => {
+    tokens.forEach((t, i) => { if (t.type === 'inline' && tokens[i - 1]?.type === 'paragraph_open' && tokens[i - 2]?.type === 'list_item_open') items.add(t.children!); });
+  });
   md.inline.ruler.before('escape', 'scifi_kept', (s, silent) => {
-    const long = keptAt(s.src, s.pos, s.posMax);
-    if (!long) return false;
+    const long = keptAt(s.src, s.pos, s.posMax, items.has(s.tokens));
+    // `[a]` is a link where the page says so further down: `[a]: https://example.org`.
+    if (!long || s.env.references?.[s.md.utils.normalizeReference(s.src.slice(s.pos + 1, s.pos + long - 1))]) return false;
     if (!silent) {
       s.src.slice(s.pos, s.pos + long).split('\n').forEach((line, i) => {
         if (i) s.push('softbreak', 'br', 0).meta = { source: '\n' };

@@ -5,19 +5,21 @@ import { Icon } from '../../app/Icon';
 import { editorOf, editorsChanged } from '../../app/PageView';
 import type { App, Tab } from '../../core/app';
 import type { EditorHooks } from '../../editor/hooks';
-import type { FindState } from '../../editor/types';
+import type { FindState, PageEditor } from '../../editor/types';
 
 export const find = signal({ open: false, replace: false, text: '', by: '', matchCase: false, wholeWords: false });
 const stand = signal<FindState>({ count: 0, at: 0 });
-/** The field should get the focus, also when the bar is open already. */
-const asked = signal(false);
+/** The field that should get the focus, also when the bar is open already, and which letters in it are selected then. */
+const asked = signal<{ by: boolean; from: number; to: number } | null>(null);
+/** The page that was looked through last. On another one that comes to the front nobody asked to go anywhere yet. */
+let sought: PageEditor | null = null;
 
 export function openFind(app: App, o: { replace?: boolean } = {}) {
   const ed = editorOf(app.active.value);
   if (!ed) return;
   const words = ed.selection(), take = words && !words.includes('\n') && words.length < 200;
   find.value = { ...find.value, open: true, replace: o.replace || (find.value.open && find.value.replace), ...(take ? { text: words } : {}) };
-  asked.value = true;
+  asked.value = { by: false, from: 0, to: 1e6 };
 }
 export function closeFind(app: App) {
   if (!find.value.open) return;
@@ -50,21 +52,33 @@ export const findHooks = (app: App): EditorHooks => ({
 });
 
 export function FindBar({ app, tab }: { app: App; tab: Tab }) {
-  const f = find.value, field = useRef<HTMLInputElement>(null), made = editorsChanged.value;
+  const f = find.value, field = useRef<HTMLInputElement>(null), other = useRef<HTMLInputElement>(null), ed = (editorsChanged.value, editorOf(tab));
   const { open, text, matchCase, wholeWords } = f;
+  useEffect(() => { if (open && ed) return () => { if (ed.dom.isConnected) ed.find(null); }; }, [open, ed]);
   useEffect(() => {
-    const ed = editorOf(tab);
+    if (!open) sought = null;
     if (!open || !ed) return;
-    // Coming from the search, the right place is lit already.
-    const now = ed.findNow();
-    stand.value = now.count && ed.selection().toLowerCase() === text.toLowerCase() && !matchCase && !wholeWords ? now : ed.find({ text, matchCase, wholeWords });
-    return () => { if (!ed.dom.isConnected) return; ed.find(null); };
-  }, [open, text, matchCase, wholeWords, tab.key, tab.session, made]);
+    stand.value = ed.find({ text, matchCase, wholeWords }, sought !== null && sought !== ed);
+    sought = ed;
+  }, [open, ed, text, matchCase, wholeWords]);
   // Asked for once: the bar stays open when another page comes to the front, but the keyboard is for that page then.
-  useLayoutEffect(() => { if (open && asked.value) { asked.value = false; field.current?.focus(); field.current?.select(); } }, [open, asked.value]);
+  const want = asked.value;
+  useLayoutEffect(() => {
+    const to = want && ((want.by && other.current) || field.current);
+    if (!open || !to) return;
+    asked.value = null;
+    to.focus();
+    to.setSelectionRange(want.from, want.to);
+  }, [open, want]);
+  // Unless someone is typing in this bar at that moment: the bar of the new page goes on with it, or the next letters would
+  // go into the page. A page that asks for the keyboard itself takes it after this.
+  useLayoutEffect(() => () => {
+    const el = document.activeElement, by = el !== null && el === other.current;
+    if (app.active.peek() && (by || (el !== null && el === field.current))) asked.value = { by, from: (el as HTMLInputElement).selectionStart ?? 0, to: (el as HTMLInputElement).selectionEnd ?? 0 };
+  }, []);
   if (!open) return null;
 
-  const { count, at } = stand.value, ed = editorOf(tab);
+  const { count, at } = stand.value;
   const set = (patch: Partial<typeof f>) => { find.value = { ...find.value, ...patch }; };
   const keys = (e: KeyboardEvent) => {
     if (e.isComposing) return;
@@ -113,7 +127,7 @@ export function FindBar({ app, tab }: { app: App; tab: Tab }) {
       {f.replace && (
         <div>
           <label class="field"><Icon name="replace" />
-            <input type="text" data-by="" aria-label="Replace with" placeholder="Replace with" autocomplete="off" spellcheck={false} value={f.by} onInput={(e) => set({ by: e.currentTarget.value })} onKeyDown={keys} />
+            <input ref={other} type="text" data-by="" aria-label="Replace with" placeholder="Replace with" autocomplete="off" spellcheck={false} value={f.by} onInput={(e) => set({ by: e.currentTarget.value })} onKeyDown={keys} />
           </label>
           <button type="button" class="quiet" disabled={!count} onClick={one}>Replace</button>
           <button type="button" class="quiet" disabled={!count} onClick={all}>Replace all</button>

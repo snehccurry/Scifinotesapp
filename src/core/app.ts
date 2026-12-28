@@ -7,6 +7,8 @@ import { PageSession } from './session';
 import { changed, clampOpacity, clampText, DEFAULTS, switchLook, type Settings } from './settings';
 
 export interface Tab { key: number; session: PageSession }
+/** Something that was asked for and may take a moment, such as a page from a slow disk. Only the newest wish decides what is in front. */
+export interface Wish { /** The press of a key or a button it came with. */ at: number; /** The tab that was in front, whose place a page takes. */ front: number | null }
 export interface Toast { id: number; text: string; tone?: 'bad'; /** The thing in the trash it is about. */ about?: string; action?: { label: string; run(): void } }
 /** The panel over the page. A feature may add its own name and draw it in a slot (app/slots.ts). */
 export type Panel = 'palette' | 'shortcuts' | 'settings' | (string & {});
@@ -31,6 +33,10 @@ export class App {
   readonly wantRow = signal<Ref | null>(null);
   /** The tab that came to the front, until its words have the keyboard. */
   readonly wantPage = signal<number | null>(null);
+  /** Counts what the person presses: keys and mouse buttons. Kept by `keepKeyboard`, like the next one. */
+  presses = 0;
+  /** The last press that put the keyboard somewhere else. */
+  movedAt = 0;
   readonly toasts = signal<Toast[]>([]);
   readonly question = signal<Question | null>(null);
   /** Words from another time that never reached their page. */
@@ -90,9 +96,11 @@ export class App {
 
   /** Save everything before the window goes away. False when someone wants to stay with words that could not be saved. */
   async finish(): Promise<boolean> {
+    this.letGo('body');
     for (const ask of this.beforeClose) if (!(await ask().catch(() => true))) return false;
-    // A stuck disk must never trap someone in the window.
-    await Promise.race([Promise.all(this.tabs.value.map((t) => t.session.settle())), new Promise((r) => setTimeout(r, 4000))]);
+    // A stuck disk must never trap someone in the window. Names come first: the words are saved under them.
+    const all = async () => { await this.naming; await Promise.all(this.tabs.value.map((t) => t.session.settle())); };
+    await Promise.race([all(), new Promise((r) => setTimeout(r, 4000))]);
     for (const t of this.tabs.value) if (t.session.dirty && !(await this.leaveUnsaved(t))) return false;
     this.leaving.forEach((f) => f());
     clearTimeout(this.remembering);
@@ -234,13 +242,45 @@ export class App {
 
   // ------------------------------------------------------------------ tabs ---
 
-  /** `stay`: the keyboard stays in the lists. Otherwise the next key goes into the page. */
-  async openPage(r: Ref, o: { newTab?: boolean; quiet?: boolean; stay?: boolean } = {}): Promise<Tab | null> {
+  private latest: Wish = { at: 0, front: null };
+  /** Note what was asked for now. A page that was asked for before does not come to the front any more. */
+  wish(): Wish { return (this.latest = { at: this.presses, front: this.activeKey.value }); }
+  /** The person goes on in the page in front, and did not get there by what was asked for last. */
+  goesOn() { if (this.presses > this.latest.at) this.wish(); }
+  /** The keyboard was put somewhere else since then, and stays there. */
+  private moved(w: Wish) { return this.movedAt > w.at; }
+
+  /**
+   * What is typed into the title of a page or the caption of a picture is kept when its field is left. So it is left here,
+   * before the page goes to the back, closes or gets another place, whatever way that happens. `inside` says which fields.
+   * Gives the names that are on their way to the disk, when there are any.
+   */
+  private letGo(inside = '.page-column'): Promise<unknown> | null {
+    const el = globalThis.document?.activeElement as HTMLElement | null | undefined;
+    if (el?.matches('input, textarea') && el.closest(inside)) el.blur();
+    return this.naming;
+  }
+  /** Where something is after this wait: its name may be on its way to the disk. */
+  private async after(wait: Promise<unknown> | null, r: Ref): Promise<Ref> {
+    if (!wait) return r;
+    const hear = (from: Ref, to: Ref) => { r = follow(r, from, to); };
+    this.onMoved.push(hear);
+    await wait;
+    this.onMoved.splice(this.onMoved.indexOf(hear), 1);
+    return r;
+  }
+
+  /**
+   * `stay`: the keyboard stays in the lists. Otherwise the next key goes into the page, unless the person has put the
+   * keyboard somewhere else since the `wish`. Null when the page did not come to the front.
+   */
+  async openPage(r: Ref, o: { newTab?: boolean; quiet?: boolean; stay?: boolean; title?: boolean; wish?: Wish } = {}): Promise<Tab | null> {
+    const w = o.wish ?? this.wish(), late = () => w !== this.latest;
+    if (late() && !o.newTab) return null; // a click that waited, and something else was asked for meanwhile
+    const show = (t: Tab) => { if (late()) return null; const stay = o.stay || this.moved(w); batch(() => { this.show(t.key, stay); if (o.title && !stay) this.wantTitle.value = t.key; }); return t; };
     const there = this.tabs.value.find((t) => t.session.ref === r);
-    if (there) {
-      this.activate(there.key, o.stay);
-      return there;
-    }
+    if (there) return show(there);
+    r = await this.after(this.naming, r);
     if (!this.host.page && !o.quiet && (await this.host.focusPageWindow(r))) return null; // a page is open in one place at a time
     let session: PageSession;
     try {
@@ -250,27 +290,34 @@ export class App {
       return null;
     }
     const tab: Tab = { key: ++this.keys, session };
-    const again = this.tabs.value.find((t) => t.session.ref === r); // clicked twice while the file was read
-    if (again) {
-      this.activate(again.key, o.stay);
-      return again;
-    }
     // A page whose words could not be saved stays open; the new one goes beside it.
-    let old = o.newTab ? null : this.active.value;
-    if (old && !(await old.session.settle())) old = null;
-    batch(() => {
+    let old = o.newTab || late() ? undefined : this.tabs.value.find((t) => t.key === w.front);
+    if (old) {
+      const names = this.letGo();
+      if (names) await names;
+      if (!(await old.session.settle())) old = undefined;
+    }
+    const again = this.tabs.value.find((t) => t.session.ref === r); // clicked twice while the file was read
+    if (again) return show(again);
+    if (late() && !o.newTab) return null;
+    return batch(() => {
       if (old && this.tabs.value.includes(old)) {
         this.tabs.value = this.tabs.value.map((t) => (t === old ? tab : t));
         this.leave(old);
       } else this.tabs.value = [...this.tabs.value, tab];
-      this.activate(tab.key, o.stay);
+      this.remember();
+      return show(tab);
     });
-    return tab;
   }
 
   activate(key: number, stay = false) {
+    this.wish();
+    this.show(key, stay);
+  }
+  private show(key: number, stay = false) {
     const t = this.tabs.value.find((x) => x.key === key);
     if (!t) return;
+    if (key !== this.activeKey.value) this.letGo();
     this.activeKey.value = key;
     this.showSection(parentOf(t.session.ref));
     this.host.setTitle(this.host.page ? t.session.title.value : `${t.session.title.value} – Sci-fi Notes`);
@@ -293,7 +340,7 @@ export class App {
       if (this.activeKey.value === key) {
         this.activeKey.value = null;
         const next = rest[Math.min(i, rest.length - 1)];
-        if (next) this.activate(next.key, stay);
+        if (next) this.show(next.key, stay);
         else this.host.setTitle('Sci-fi Notes');
       }
     });
@@ -301,11 +348,13 @@ export class App {
   }
   async closeTab(key = this.activeKey.value) {
     if (this.host.page) return this.host.close();
+    const front = key === this.activeKey.value ? this.wish() : null, names = front ? this.letGo() : this.naming;
+    if (names) await names;
     const t = this.tabs.value.find((x) => x.key === key);
     if (!t) return;
     if (t.session.dirty && !(await t.session.settle()) && !(await this.leaveUnsaved(t))) return;
     this.leave(t);
-    this.dropTab(t.key);
+    this.dropTab(t.key, front !== null && (this.moved(front) || this.making > 0));
   }
   moveTab(key: number, to: number) {
     const list = [...this.tabs.value], i = list.findIndex((t) => t.key === key);
@@ -320,6 +369,7 @@ export class App {
   }
 
   async openWindow(r: Ref) {
+    r = await this.after(this.active.value?.session.ref === r ? this.letGo() : this.naming, r);
     const t = this.tabs.value.find((x) => x.session.ref === r);
     if (t) {
       if (!(await t.session.settle())) return; // it could not be saved: keep it here, where the words are
@@ -365,9 +415,20 @@ export class App {
     this.showSidebar();
     this.renaming.value = s;
   }
+  /** A new page is on its way, and the keyboard was let go of on purpose until it is there. */
+  making = 0;
   async newPage(kind: PageKind = this.settings.value.newPage, text = '', title = 'Untitled page') {
+    this.making++;
+    const tab = await this.makePage(kind, text, title).finally(() => { this.making--; });
+    // It could not be made, or something else was asked for: the keyboard goes back into the page in front.
+    if (!tab && !this.making && globalThis.document?.activeElement === document.body) this.wantPage.value = this.activeKey.value;
+    return tab;
+  }
+  private async makePage(kind: PageKind, text: string, title: string) {
+    const w = this.wish();
     // Making the file takes a moment. Keys typed until then must not end up in the page that was open.
     (globalThis.document?.activeElement as HTMLElement | null)?.blur?.();
+    if (this.naming) await this.naming;
     let sec = this.section.value;
     if (!sec) {
       sec = await this.change(async () => {
@@ -378,9 +439,7 @@ export class App {
     }
     const p = await this.change(() => this.storage.createPage(sec!, title, kind, text));
     if (!p) return null;
-    const tab = await this.openPage(p.ref, { newTab: true });
-    if (tab) this.wantTitle.value = tab.key;
-    return tab;
+    return this.openPage(p.ref, { newTab: true, title: true, wish: w });
   }
   /** The tab whose title should be selected, ready to type a name. */
   readonly wantTitle = signal<number | null>(null);
@@ -390,20 +449,31 @@ export class App {
     else if (!this.settings.value.sidebar) void this.set({ sidebar: true });
   }
 
-  async rename(r: Ref, title: string): Promise<boolean> {
+  /** The names that are on their way to the disk, one after the other. */
+  private naming: Promise<unknown> | null = null;
+  rename(r: Ref, title: string): Promise<boolean> {
+    const done = this.name(this.naming, r, title), over = () => { if (this.naming === mine) this.naming = null; }, mine: Promise<unknown> = done.then(over, over);
+    this.naming = mine;
+    return done;
+  }
+  private async name(before: Promise<unknown> | null, r: Ref, title: string): Promise<boolean> {
+    r = await this.after(before, r);
     if (!title.trim() || title.trim() === this.titleOf(r)) return true;
     await this.flushInside(r);
     const m = await this.change(() => this.storage.rename(r, title), (x) => ({ kind: 'moved', from: x.from, to: x.to }));
     return m !== null;
   }
   async move(r: Ref, parent: Ref, index?: number) {
+    [r, parent] = await Promise.all([this.after(this.naming, r), this.after(this.naming, parent)]);
     await this.flushInside(r);
     return this.change(() => this.storage.move(r, parent, index), (x) => ({ kind: 'moved', from: x.from, to: x.to }));
   }
   async duplicate(r: Ref) {
+    const wish = this.wish();
+    r = await this.after(this.naming, r);
     await this.flushInside(r);
     const p = await this.change(() => this.storage.copyPage(r, parentOf(r)));
-    if (p) await this.openPage(p.ref, { newTab: true });
+    if (p) await this.openPage(p.ref, { newTab: true, wish });
   }
 
   /** The page's file is gone: put the page back with the words that are still here. */
@@ -420,6 +490,7 @@ export class App {
     const old = t.session;
     if (old.kind === 'rich') return old.ref;
     (globalThis.document?.activeElement as HTMLElement | null)?.blur?.();
+    if (this.naming) await this.naming;
     if (!(await old.settle())) {
       this.tell('This page has to be saved first.', { tone: 'bad' });
       return null;
@@ -464,13 +535,15 @@ export class App {
       const what = pages === 0 ? 'It has no pages.' : pages === 1 ? 'Its page goes with it.' : `Its ${pages} pages go with it.`;
       if (!(await this.ask({ title: `Move “${this.titleOf(r)}” to the trash?`, text: `${what} You can put it back from the trash.`, yes: 'Move to trash', danger: true }))) return;
     }
+    const w: Wish = { at: this.presses, front: null };
+    r = await this.after(this.naming, r);
     await this.flushInside(r);
     const title = this.titleOf(r), next = inList ? this.beside(r) : null, seen = { section: this.section.value, drawer: this.drawer.value };
     const item = await this.change(() => this.storage.trash(r), () => ({ kind: 'trashed', ref: r }));
     if (!item) return;
-    this.focusRow(next);
+    if (!this.moved(w)) this.focusRow(next);
     for (const t of this.tabs.value.filter((x) => isInside(x.session.ref, r))) {
-      t.session.dispose();
+      this.leave(t); // letters that were typed while it was on its way are put aside
       this.dropTab(t.key, inList);
     }
     // Another page may have come to the front. Someone who is tidying up the list stays where they are.
@@ -493,11 +566,11 @@ export class App {
   }
   async restore(id: string, inList = false) {
     this.thrown = this.thrown.filter((x) => x !== id);
-    const toast = this.toasts.value.find((t) => t.about === id), r = await this.change(() => this.storage.trashRestore(id));
+    const wish = this.wish(), toast = this.toasts.value.find((t) => t.about === id), r = await this.change(() => this.storage.trashRestore(id));
     if (toast) this.hush(toast.id);
     if (!r) return;
-    if (inList) this.focusRow(r);
-    if (depthOf(r) === 3) await this.openPage(r, { newTab: true, stay: inList });
+    if (inList && !this.moved(wish)) this.focusRow(r);
+    if (depthOf(r) === 3) await this.openPage(r, { newTab: true, stay: inList, wish });
     else this.showSection(depthOf(r) === 2 ? r : (this.tree.value.find((n) => n.ref === r)?.sections[0]?.ref ?? null));
   }
 

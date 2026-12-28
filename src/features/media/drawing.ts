@@ -99,6 +99,8 @@ export abstract class PageDrawing<T> {
   private now: T;
   /** The drawing before its last lines or things were taken away. */
   private full: T | null = null;
+  /** Which of those is one of its earlier versions already. */
+  private kept: T | null = null;
   private pictured: T | null = null;
   private soon: ReturnType<typeof setTimeout> | undefined;
   private later: ReturnType<typeof setTimeout> | undefined;
@@ -246,7 +248,15 @@ export abstract class PageDrawing<T> {
       this.app.tell('This drawing was changed in another place too. Yours is saved as a drawing of its own, and the other one is still with the page.');
       return;
     }
-    if (there !== text) await store.writeFile(this.page, this.file, text, true);
+    // Rubbed out without a pause it goes away a little with every save. Once a tenth is gone, the full one is kept first.
+    const full = this.full, keep = !!full && full !== this.kept && this.kind.much(s) * 10 < this.kind.much(full) * 9;
+    if (keep && full !== this.scene) {
+      const all = this.kind.write(full);
+      await store.writeFile(this.page, this.file, all, true);
+      this.disk = all;
+    }
+    if (this.disk !== text || there !== text) await store.writeFile(this.page, this.file, text, true, keep);
+    if (keep) this.kept = full;
     this.disk = text;
   }
   private async image(s: T, first: boolean): Promise<boolean> {

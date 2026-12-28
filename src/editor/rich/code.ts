@@ -70,6 +70,23 @@ function colours() {
   });
 }
 
+/**
+ * Code can become words in many ways: Backspace at its start, a style, a paste behind words, a key over a selection that
+ * begins above it. Its lines stay lines then, on the page as in the file.
+ */
+const lines = () => new Plugin({
+  appendTransaction(trs, old, { doc, schema, tr }) {
+    if (!trs.some((t) => t.docChanged)) return null;
+    const from = old.doc.content.findDiffStart(doc.content), to = old.doc.content.findDiffEnd(doc.content)?.b;
+    if (from === null || to === undefined) return null;
+    doc.nodesBetween(Math.min(from, to), Math.max(from, to), (n, pos, parent) => {
+      if (n.isText && !parent!.type.spec.code) for (const m of n.text!.matchAll(/\n/g)) tr.replaceWith(pos + m.index, pos + m.index + 1, schema.nodes.hardBreak.create(null, null, n.marks));
+      return !n.type.spec.code;
+    });
+    return tr.docChanged ? tr : null;
+  },
+});
+
 export const Code = CodeBlock.extend({
   addInputRules() { return alsoIndented(this.parent?.() ?? []); },
   addKeyboardShortcuts() {
@@ -92,7 +109,7 @@ export const Code = CodeBlock.extend({
     };
   },
   addProseMirrorPlugins() {
-    return [...(this.parent?.() ?? []), colours()];
+    return [...(this.parent?.() ?? []), colours(), lines()];
   },
   addNodeView() {
     return ({ node, editor, getPos }) => {

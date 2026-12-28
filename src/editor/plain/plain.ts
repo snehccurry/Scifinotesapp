@@ -104,7 +104,7 @@ export function plainEditor(o: EditorOptions): PlainEditor {
     insertLink: (to, back) => self.insert(`[[${to.title}]]`, back),
     linkHere: () => marks.spotAt(view.state, view.state.selection.main.head)?.href ?? null,
 
-    find: (q) => marks.find(view, q),
+    find: (q, stay) => marks.find(view, q, stay),
     findGo: (to) => marks.findGo(view, to),
     findNow: () => marks.stateOf(view),
     replace: (by) => marks.replace(view, by),

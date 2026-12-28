@@ -9,7 +9,7 @@ import { isPageLink, isWebLink, momentIn, pagesOf } from '../../core/links';
 import { parentOf } from '../../core/names';
 import { unescapeUrl } from '../../core/words';
 import type { EditorHooks } from '../../editor/hooks';
-import { readdress } from '../../editor/rich/links';
+import { linkAt, readdress } from '../../editor/rich/links';
 import { isRich } from '../../editor/rich/rich';
 import type { PageEditor } from '../../editor/types';
 import type { PageMeta } from '../../storage/types';
@@ -46,7 +46,8 @@ export function LinkPanel({ app }: { app: App }) {
   const ed = editorOf(app.active.value);
   const close = () => { app.panel.value = null; };
   if (!ed) return null;
-  const here = isRich(ed) ? (ed.editor.getAttributes('link').href as string | undefined) : undefined, words = ed.selection();
+  const at = isRich(ed) ? ed.editor.state.selection : null, words = ed.selection();
+  const here = (at?.empty ? linkAt(at.$from)?.attrs : isRich(ed) ? ed.editor.getAttributes('link') : null)?.href as string | undefined;
   const web = (href: string) => {
     if (!isRich(ed)) return ed.insert(href);
     if (!here && !words) ed.insert(''); // a picture that was clicked stays, and the link comes below it

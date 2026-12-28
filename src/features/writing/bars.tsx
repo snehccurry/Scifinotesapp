@@ -53,14 +53,16 @@ export function WordBar({ app }: { app: App }) {
     const a = view.coordsAtPos(state.selection.from), z = view.coordsAtPos(state.selection.to, -1);
     return a.top === z.top ? new DOMRect(a.left, a.top, z.right - a.left, a.bottom - a.top) : new DOMRect(Math.min(a.left, z.left), a.top, 0, z.bottom - a.top);
   };
+  // A cell of a table holds one run of words: it cannot become a heading, a list, a quote or code.
+  const { $from, to } = state.selection, cell = Array.from({ length: $from.sharedDepth(to) }, (_, d) => $from.node(d + 1)).some((n) => n.type.name === 'table');
   const now = BLOCKS.find((s) => s.id !== 'text' && s.on(ed)) ?? BLOCKS[0];
   const styles = (e: MouseEvent) => showMenu(e.currentTarget as HTMLElement, 'Style', BLOCKS.map((s): MenuItem => ({ label: s.title, icon: s.icon, keys: s.keys, checked: s === now, run: () => { s.run(ed); ed.focus(); } })));
   return (
     <Float at={at} class="bar" role="toolbar" label="Style of the selected words">
       {WORDS.map((s) => <Do key={s.id} icon={s.icon} label={s.title} keys={s.keys} on={s.on(ed)} run={() => s.run(ed)} />)}
       <Do icon="link" label="Link" keys="Ctrl+L" on={ed.editor.isActive('link')} run={() => { app.panel.value = 'link'; }} />
-      <i class="bar-line" />
-      <button type="button" class="tool" tabIndex={-1} aria-haspopup="menu" title="Style of the line" onMouseDown={(e) => e.preventDefault()} onClick={styles}><Icon name={now.icon} /><span>{now.title}</span></button>
+      {!cell && <i class="bar-line" />}
+      {!cell && <button type="button" class="tool" tabIndex={-1} aria-haspopup="menu" title="Style of the line" onMouseDown={(e) => e.preventDefault()} onClick={styles}><Icon name={now.icon} /><span>{now.title}</span></button>}
     </Float>
   );
 }

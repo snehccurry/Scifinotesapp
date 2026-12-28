@@ -1,6 +1,7 @@
 // Where someone was on each page: how far down, and where the cursor stood. A page opens there again, also next time.
 import type { App } from '../core/app';
-import { follow } from '../core/names';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { follow, isPlainName } from '../core/names';
 import type { PageEditor } from '../editor/types';
 import type { Ref } from '../storage/types';
 
@@ -19,8 +20,27 @@ export function keepPlace(app: App, page: Ref, place: Place) {
 
 /** A page, section or notebook has a new name or place. */
 export function movePlaces(app: App, from: Ref, to: Ref) {
-  const old = placesOf(app), next = Object.fromEntries(Object.entries(old).map(([r, p]) => [follow(r, from, to), p]));
+  const old = placesOf(app), next = Object.fromEntries(Object.entries(old).map(([r, p]) => { const at = follow(r, from, to); return [at, isPlainName(r) && !isPlainName(at) ? [p[0], 0] : p]; }));
   if (Object.keys(old).some((r) => !(r in next))) app.note('places', next);
+}
+
+/**
+ * The cursor in a page that was a plain one until now, from the words before it there. The letters are the same, but the
+ * two editors count the lines between them in different ways, and a bullet is no letter any more.
+ */
+export function placeIn(doc: PMNode, before: string): number {
+  const words = before.replace(/^• /gm, ''), line = words.slice(words.lastIndexOf('\n') + 1), first = !line.trim(); // before the first letter of a line
+  let left = words.replace(/\s/g, '').length + (first ? 1 : 0), at = -1;
+  doc.descendants((n, pos) => {
+    const t = n.text ?? '';
+    for (let i = 0; i < t.length && at < 0; i++) {
+      if (!t[i].trim() || --left) continue;
+      const gap = first ? 0 : Math.min(line.length - line.trimEnd().length, t.length - i - 1 - t.slice(i + 1).trimStart().length);
+      at = pos + i + (first ? 0 : 1 + gap);
+    }
+    return at < 0;
+  });
+  return at < 0 ? doc.content.size : at;
 }
 
 /**

@@ -1,7 +1,7 @@
 // What stands out in a plain page: tags, `[[Title]]` and web addresses, and the places that match what is searched.
 import { StateEffect, StateField, type EditorState } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { findAll, FIND_LIMIT, finder, type FindQuery, type Span } from '../../core/find';
+import { findAll, FIND_LIMIT, finder, sameQuery, toMatch, type FindQuery, type Span } from '../../core/find';
 import { tagsIn } from '../../core/words';
 import type { FindState, PageContext } from '../types';
 
@@ -71,24 +71,28 @@ export const findField = StateField.define<Found>({
   provide: (f) => EditorView.decorations.from(f, (v) => v.marks),
 });
 
-const light = (view: EditorView, at: number, q?: FindQuery): FindState => {
+/** Light one match up and bring it into view. The cursor goes behind it, so the next letter does not replace it. */
+const light = (view: EditorView, at: number, q?: FindQuery, go = true): FindState => {
   view.dispatch({ effects: setFound.of(q ? { q, at } : { at }) });
   const f = view.state.field(findField), s = f.spans[f.at];
-  if (s) view.dispatch({ selection: { anchor: s.from, head: s.to }, effects: EditorView.scrollIntoView(s.from, { y: 'center' }) });
+  if (s) view.dispatch({ ...(go && { selection: { anchor: s.to } }), effects: EditorView.scrollIntoView(s.from, { y: 'center' }) });
   return { count: f.spans.length, at: f.at + 1 };
 };
-export function find(view: EditorView, q: FindQuery | null): FindState {
+export function find(view: EditorView, q: FindQuery | null, stay = false): FindState {
   if (!q?.text) {
     view.dispatch({ effects: setFound.of({ q: null }) });
     return { count: 0, at: 0 };
   }
-  const from = view.state.selection.main.from, spans = findAll(view.state.doc.toString(), finder(q)!);
-  return light(view, spans.length ? Math.max(0, spans.findIndex((s) => s.from >= from)) : -1, q);
+  const was = view.state.field(findField), lit = was.spans[was.at], { from, to } = view.state.selection.main;
+  if (sameQuery(was.q, q)) return stateOf(view); // a match may be lit that someone chose
+  // More letters of the same word: it is still the one the cursor stands behind.
+  const spans = findAll(view.state.doc.toString(), finder(q)!);
+  return light(view, stay || !spans.length ? -1 : toMatch(spans, -1, 'next', lit?.to === to ? lit.from : from), q, false);
 }
 export function findGo(view: EditorView, to: 'next' | 'previous' | number): FindState {
   const { spans, at } = view.state.field(findField);
   if (!spans.length) return { count: 0, at: 0 };
-  return light(view, typeof to === 'number' ? Math.max(0, Math.min(to - 1, spans.length - 1)) : (at + (to === 'next' ? 1 : -1) + spans.length) % spans.length);
+  return light(view, toMatch(spans, at, to, view.state.selection.main.from));
 }
 export function stateOf(view: EditorView): FindState {
   const { spans, at } = view.state.field(findField);

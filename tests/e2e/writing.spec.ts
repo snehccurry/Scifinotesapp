@@ -57,6 +57,7 @@ test('the insert menu, a table, a to-do list and code', async () => {
   await page.keyboard.type('L');
   await page.keyboard.press('Tab');
   await page.keyboard.type('T | s');
+  await page.waitForTimeout(50); // the editor puts the cursor in its place again 20 ms after it gets the keyboard, and only a robot is quicker
   await page.keyboard.press('Control+End');
   await page.keyboard.type('[ ] weigh it');
   await page.keyboard.press('Enter');

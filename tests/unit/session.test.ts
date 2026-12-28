@@ -64,6 +64,45 @@ describe('autosave', () => {
     expect(page.dirty).toBe(false);
   });
 
+  it.each(['mine', 'theirs'] as const)('has the words here somewhere when an answer could not be saved (%s after it)', async (then) => {
+    const saves = async () => Promise.all((await s.history(ref)).map(async (v) => (await s.historyRead(ref, v.id)).text));
+    for (const why of ['held', 'held the second time', 'changed again'] as const) {
+      const now = await s.readPage(ref), p = new PageSession(s, now), mine = `${why}: my words, ${then}`;
+      await s.savePage(ref, `${why}: theirs`, null);
+      p.edit(() => mine);
+      await p.flush();
+      expect(p.state.value.is).toBe('conflict');
+      if (why === 'held') s.failNextSave = new StoreError('io', 'Another program is using this file.');
+      if (why === 'changed again') await s.savePage(ref, `${why}: theirs, later`, null);
+      if (why === 'held the second time') {
+        const real = s.savePage.bind(s);
+        let n = 0;
+        vi.spyOn(s, 'savePage').mockImplementation(async (...a) => { if (++n === 2) throw new StoreError('io', 'Another program is using this file.'); return real(...a); });
+      }
+      await expect(p.resolve('theirs')).rejects.toThrow();
+      vi.restoreAllMocks();
+      expect([p.state.value.is, p.words], why).toEqual(['conflict', mine]);
+      const shown = await p.resolve(then), last = why === 'changed again' ? `${why}: theirs, later` : `${why}: theirs`;
+      expect([shown, await disk()], why).toEqual(then === 'theirs' ? [last, last] : [null, mine]);
+      expect([await disk(), ...(await saves())], why).toEqual(expect.arrayContaining([mine, last]));
+      expect(p.dirty).toBe(false);
+      p.dispose();
+    }
+  });
+
+  it('keeps the full page when it is deleted letter by letter without a pause', async () => {
+    let text = 'start';
+    const put = async (t: string, ms: number) => { text = t; page.edit(() => text); await vi.advanceTimersByTimeAsync(ms); };
+    for (let i = 0; i < 9; i++) await put(`${text}${'abcdefghi '.repeat(10)}`, 1000);
+    const full = text;
+    while (text) await put(text.slice(0, -1), 33);
+    await vi.advanceTimersByTimeAsync(2000);
+    await put('x', 2000);
+    const past = await Promise.all((await s.history(ref)).map(async (v) => (await s.historyRead(ref, v.id)).text));
+    expect(past).toContain(full);
+    expect(past.length).toBeLessThan(8);
+  });
+
   it('shows a change from outside only when nothing here is unsaved', async () => {
     await s.savePage(ref, 'new', null);
     page.edit(() => 'typing');

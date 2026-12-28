@@ -63,9 +63,12 @@ export interface PageEditor {
   /** Pages were renamed or moved: links look right again. Nothing is saved for it. */
   freshLinks(): void;
 
-  /** Light up every match. The first one after the cursor becomes the one that `replace` changes. */
-  find(q: FindQuery | null): FindState;
-  /** Go to the next or previous match, or to the one with this number, from 1. */
+  /**
+   * Light up every match. The first one after the cursor is brought into view and becomes the one that `replace` changes;
+   * with `stay` none does, and the page stays as it is. The cursor never moves, so nothing found is typed over.
+   */
+  find(q: FindQuery | null, stay?: boolean): FindState;
+  /** Go to the next or previous match, or to the one with this number, from 1. The cursor is behind it then. */
   findGo(to: 'next' | 'previous' | number): FindState;
   /** How it stands now, without moving. */
   findNow(): FindState;

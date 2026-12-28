@@ -21,10 +21,11 @@ type Row = { hit: PageHit; line: number };
 
 /** The page, and the place on it. */
 async function show(app: App, { hit, line }: Row, newTab: boolean) {
-  const tab = await app.openPage(hit.ref, { newTab });
+  const wish = app.wish(), tab = await app.openPage(hit.ref, { newTab, wish });
   const at = hit.lines[line];
   if (!tab || !at) return;
   for (let i = 0; i < 50 && !editorOf(tab); i++) await new Promise((r) => setTimeout(r, 20));
+  if (app.activeKey.value !== tab.key || app.movedAt > wish.at) return; // the person went on somewhere else meanwhile
   editorOf(tab)?.focus();
   findAt(app, at.word, at.n + 1);
 }

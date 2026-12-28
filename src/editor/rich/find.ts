@@ -3,7 +3,7 @@
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
-import { findAll, FIND_LIMIT, finder, type FindQuery, type Span } from '../../core/find';
+import { findAll, FIND_LIMIT, finder, sameQuery, toMatch, type FindQuery, type Span } from '../../core/find';
 import type { FindState } from '../types';
 
 interface State { q: FindQuery | null; spans: Span[]; at: number; marks: DecorationSet }
@@ -47,18 +47,21 @@ export const findMarks = () => new Plugin<State>({
 
 export const stateOf = (view: EditorView): FindState => { const s = findPlugin.getState(view.state)!; return { count: s.spans.length, at: s.at + 1 }; };
 
-export function find(view: EditorView, q: FindQuery | null): FindState {
+export function find(view: EditorView, q: FindQuery | null, stay = false): FindState {
   if (!q?.text) {
     view.dispatch(view.state.tr.setMeta(findPlugin, { q: null }));
     return { count: 0, at: 0 };
   }
-  const from = view.state.selection.from, spans = spansIn(view.state.doc, q), i = spans.findIndex((s) => s.from >= from);
-  return light(view, q, spans.length ? Math.max(0, i) : -1, spans);
+  const was = findPlugin.getState(view.state)!, lit = was.spans[was.at], { from, to } = view.state.selection;
+  if (sameQuery(was.q, q)) return stateOf(view); // a match may be lit that someone chose
+  // More letters of the same word: it is still the one the cursor stands behind.
+  const spans = spansIn(view.state.doc, q);
+  return light(view, q, stay || !spans.length ? -1 : toMatch(spans, -1, 'next', lit?.to === to ? lit.from : from), spans, false);
 }
-/** Light one match up and bring it into view, without taking the focus. */
-function light(view: EditorView, q: FindQuery | undefined, at: number, spans = findPlugin.getState(view.state)!.spans): FindState {
+/** Light one match up and bring it into view, without taking the focus. The cursor goes behind it, so the next letter does not replace it. */
+function light(view: EditorView, q: FindQuery | undefined, at: number, spans = findPlugin.getState(view.state)!.spans, go = true): FindState {
   const tr = view.state.tr.setMeta(findPlugin, { ...(q ? { q } : {}), at }), s = spans[at];
-  if (s) tr.setSelection(TextSelection.create(tr.doc, s.from, s.to));
+  if (s && go) tr.setSelection(TextSelection.create(tr.doc, s.to));
   view.dispatch(tr);
   if (s) (view.dom.querySelector('.found.is-now') ?? view.domAtPos(s.from).node.parentElement)?.scrollIntoView?.({ block: 'center' });
   return stateOf(view);
@@ -66,7 +69,7 @@ function light(view: EditorView, q: FindQuery | undefined, at: number, spans = f
 export function findGo(view: EditorView, to: 'next' | 'previous' | number): FindState {
   const { spans, at } = findPlugin.getState(view.state)!;
   if (!spans.length) return { count: 0, at: 0 };
-  return light(view, undefined, typeof to === 'number' ? Math.max(0, Math.min(to - 1, spans.length - 1)) : (at + (to === 'next' ? 1 : -1) + spans.length) % spans.length);
+  return light(view, undefined, toMatch(spans, at, to, view.state.selection.from));
 }
 export function replace(view: EditorView, by: string): FindState {
   const { spans, at } = findPlugin.getState(view.state)!, s = spans[at];

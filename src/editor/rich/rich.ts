@@ -9,8 +9,8 @@ import type { EditorOptions, PageEditor } from '../types';
 import { stampText } from '../plain/keys';
 import * as finding from './find';
 import { isVacant } from './indent';
-import { linkPlugin, renamed } from './links';
-import { looksLikeCode, looksLikeMarkdown, paragraphs, pasted, powers } from './paste';
+import { linkAt, linkPlugin, renamed } from './links';
+import { looksLikeCode, looksLikeMarkdown, outside, paragraphs, pasted } from './paste';
 import { markdownRules, richExtensions } from './schema';
 
 export interface RichEditor extends PageEditor {
@@ -76,14 +76,19 @@ export function richEditor(o: EditorOptions): RichEditor {
       },
       handleDrop: (v, e, slice, moved) => !o.readOnly && !moved && tellDrop(self, e, v.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? v.state.doc.content.size, slice),
       handleDOMEvents: {
+        // Ctrl+click opens a link and nothing else: the editor would select the whole paragraph, and the next key replace it.
+        mousedown(_v, e) { if (e.button === 0 && e.ctrlKey && linkUnder(e)) e.preventDefault(); return e.defaultPrevented; },
         click: (_v, e) => follow(e),
         auxclick: (_v, e) => (e.button === 1 ? follow(e) : false),
         blur: () => { tellChange(self, 'left'); return false; },
+        // A page that begins with a box to tick, code or HTML: the browser gives it the keyboard, but no place to type.
+        focus: (v) => { if (!o.readOnly && !getSelection()?.rangeCount) v.focus(); return false; },
       },
       transformPastedHTML(html) {
         pasted.asItIs = false;
-        return powers(html);
+        return html;
       },
+      clipboardParser: outside,
       clipboardTextParser(text, _c, plain) {
         const t = text.replace(/\r\n?/g, '\n'), md = !plain && looksLikeMarkdown(t);
         pasted.asItIs = plain || md || looksLikeCode(t);
@@ -114,12 +119,16 @@ export function richEditor(o: EditorOptions): RichEditor {
   const read = () => front + codec.serialize(editor.state.doc);
   const quiet = (tr: Transaction) => tr.setMeta('loading', true);
 
+  function linkUnder(e: MouseEvent): HTMLElement | null {
+    const a = (e.target as HTMLElement).closest<HTMLElement>('a[href], .wiki, .tag-word');
+    return a && view.dom.contains(a) ? a : null;
+  }
   function follow(e: MouseEvent): boolean {
-    const el = e.target as HTMLElement, a = el.closest<HTMLElement>('a[href], .wiki, .tag-word');
-    if (!a || !view.dom.contains(a)) return false;
+    const a = linkUnder(e);
+    if (!a) return false;
     e.preventDefault();
-    if (!editor.state.selection.empty && !(editor.state.selection instanceof NodeSelection)) return false; // someone is selecting words
     const tag = a.classList.contains('tag-word'), straight = e.ctrlKey || e.button === 1;
+    if (!straight && !editor.state.selection.empty && !(editor.state.selection instanceof NodeSelection)) return false; // someone is selecting words
     if (tag && !straight) return false;
     tellFollow(self, tag ? a.textContent! : (a.dataset.wiki ?? a.getAttribute('href')!), a.getBoundingClientRect(), straight);
     return true;
@@ -230,14 +239,14 @@ export function richEditor(o: EditorOptions): RichEditor {
     linkHere() {
       const s = editor.state.selection, $p = s.$from;
       if (s instanceof NodeSelection && s.node.type.name === 'wiki') return s.node.attrs.source;
-      const near = [...$p.marks(), ...($p.nodeAfter?.marks ?? [])].find((m) => m.type.name === 'link');
+      const near = linkAt($p) ?? $p.nodeAfter?.marks.find((m) => m.type.name === 'link');
       if (near) return near.attrs.href;
       const wiki = [$p.nodeBefore, $p.nodeAfter].find((n) => n?.type.name === 'wiki');
       if (wiki) return wiki.attrs.source;
       return tagAt($p.parent.textBetween(0, $p.parent.content.size, null, ' '), $p.parentOffset);
     },
 
-    find: (q) => finding.find(view, q),
+    find: (q, stay) => finding.find(view, q, stay),
     findGo: (to) => finding.findGo(view, to),
     findNow: () => finding.stateOf(view),
     replace: (by) => finding.replace(view, by),

@@ -179,6 +179,7 @@ export function Pages({ app }: { app: App }) {
   // Click opens here, double-click or holding opens a new tab, and so do Ctrl+click and the middle button.
   const down = (e: PointerEvent, p: PageMeta) => {
     clearTimeout(press.current.timer);
+    clearTimeout(click.current);
     press.current.held = false;
     if (e.button !== 0 || app.renaming.value === p.ref) return;
     press.current.timer = setTimeout(() => { press.current.held = true; void app.openPage(p.ref, { newTab: true }); }, LONG_PRESS);
@@ -189,7 +190,7 @@ export function Pages({ app }: { app: App }) {
     if (press.current.held || wasDragged()) return;
     clearTimeout(click.current);
     if (e.ctrlKey || e.detail >= 2) return void app.openPage(p.ref, { newTab: true });
-    const go = () => void app.openPage(p.ref, { newTab: app.settings.value.clickNewTab });
+    const wish = app.wish(), go = () => void app.openPage(p.ref, { newTab: app.settings.value.clickNewTab, wish });
     if (e.detail === 0 || app.settings.value.clickNewTab || app.tabs.value.some((t) => t.session.ref === p.ref)) go();
     else click.current = setTimeout(go, 230); // it may still become a double-click
   };

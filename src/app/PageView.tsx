@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { App, Tab } from '../core/app';
+import { isPlainName } from '../core/names';
 import type { SaveState } from '../core/session';
 import { plainEditor } from '../editor/plain/plain';
-import { richEditor } from '../editor/rich/rich';
+import { isRich, richEditor } from '../editor/rich/rich';
 import type { PageEditor } from '../editor/types';
 import { Icon } from './Icon';
-import { goBackTo, keepPlace, placesOf } from './places';
+import { goBackTo, keepPlace, placeIn, placesOf } from './places';
 import { slots } from './slots';
 
 /** The editor of each open tab, for features that work on the page in front. */
@@ -54,12 +55,22 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
     editor.current = ed;
     editors.set(tab.key, ed);
     editorsChanged.value++;
+    if (words.current !== null && isRich(ed)) ed.setCursor(placeIn(ed.editor.state.doc, words.current));
+    words.current = null;
     const was = placesOf(app)[session.ref], stop = was && typeof ResizeObserver !== 'undefined' ? goBackTo(scroll.current!, scroll.current!.firstElementChild as HTMLElement, ed, was) : undefined;
     return () => { stop?.(); note(); editors.delete(tab.key); ed.destroy(); editorsChanged.value++; };
   }, [seen, session]);
   // Where the reader is, noted when the page is left and when the window is closed or loses the focus.
   const top = useRef(0);
-  const note = () => { if (editor.current) keepPlace(app, session.ref, [Math.round(top.current), editor.current.cursor()]); };
+  /** A plain page that is turned into a page: its words before the cursor. */
+  const words = useRef<string | null>(null);
+  const note = () => {
+    const ed = editor.current;
+    if (!ed) return;
+    const other = ed.kind === 'plain' && !isPlainName(session.ref);
+    if (other) words.current = ed.text().slice(0, ed.cursor());
+    keepPlace(app, session.ref, [Math.round(top.current), other ? 0 : ed.cursor()]);
+  };
   useEffect(() => {
     if (!here) return;
     addEventListener('blur', note);
@@ -96,7 +107,14 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
     const t = title.current;
     if (t) { t.style.height = '0'; t.style.height = `${t.scrollHeight}px`; }
   };
-  useLayoutEffect(() => { if (title.current) { title.current.value = shown; fit(); } }, [shown, here]);
+  // What is being typed there is never replaced. It is kept when the field is left: see `letGo` in core/app.ts.
+  const typing = useRef(false);
+  const put = () => {
+    if (title.current && !typing.current) title.current.value = session.title.value;
+    fit();
+  };
+  useLayoutEffect(put, [shown]);
+  useLayoutEffect(fit, [here]);
   useEffect(() => {
     if (!title.current || typeof ResizeObserver === 'undefined') return;
     let w = 0;
@@ -104,10 +122,11 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
     o.observe(title.current);
     return () => o.disconnect();
   }, []);
-  const rename = async () => {
-    const v = title.current!.value.replace(/\s+/g, ' ').trim();
+  const rename = async (typed: string) => {
+    typing.current = false;
+    const v = typed.replace(/\s+/g, ' ').trim();
     if (v && v !== shown) await app.rename(session.ref, v);
-    if (title.current) { title.current.value = session.title.value; fit(); }
+    put();
   };
 
   const state = session.state.value;
@@ -140,7 +159,7 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
       {here && slots.pageBars.map((b) => <b.view key={b.id} app={app} tab={tab} />)}
       <div class="page-scroll" ref={scroll} onScroll={(e) => { top.current = e.currentTarget.scrollTop; }}>
         <div class="page-column">
-          <textarea ref={title} class="page-title" rows={1} aria-label="Page title" maxLength={200} spellcheck={false} defaultValue={shown} onInput={fit} onBlur={() => void rename()}
+          <textarea ref={title} class="page-title" rows={1} aria-label="Page title" maxLength={200} spellcheck={false} defaultValue={shown} onInput={() => { typing.current = true; fit(); }} onBlur={(e) => void rename(e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.isComposing) return;
               if (e.key === 'Enter') { e.preventDefault(); editor.current?.focus('start'); }

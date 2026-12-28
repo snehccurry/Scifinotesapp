@@ -111,6 +111,11 @@ impl Store {
     /// A name to replace is meant to the letter. Tidying it could make it the name of another file: two long names
     /// that differ only at the end, such as `… (2).ink.json`, would both be cut to the same one.
     pub fn write_file(&self, page: &str, name: &str, bytes: &[u8], replace: bool) -> Result<FileInfo> {
+        self.write_file_keeping(page, name, bytes, replace, false)
+    }
+
+    /// The same. With `keep` the old one of a drawing goes to history no matter what.
+    pub fn write_file_keeping(&self, page: &str, name: &str, bytes: &[u8], replace: bool, keep: bool) -> Result<FileInfo> {
         let _one = self.hold();
         let dir = self.files_dir(page)?;
         let file = if replace {
@@ -126,7 +131,7 @@ impl Store {
         if replace && kinds::of(&file).is_some_and(|k| k.0 == "drawing") {
             match files::read_patient(&p, files::LONG) {
                 // Emptied, or most of it gone at once: what was there stays, however new it is.
-                Ok(old) => history::keep(&p, &self.past_of(page, &file)?, lost_a_part(&old, bytes))?,
+                Ok(old) => history::keep(&p, &self.past_of(page, &file)?, keep || lost_a_part(&old, bytes))?,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
             }

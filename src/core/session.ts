@@ -48,6 +48,8 @@ export class PageSession {
   private running: Promise<void> | null = null;
   private missed = 0;
   private asideDone = false;
+  /** Words are being taken away, save after save. What was there before the first of them is a version of its own. */
+  private cutting = false;
   /** Words that cannot be saved are given to this, so that not even a crash loses them. `null`: all is well again. */
   onStuck: ((text: string | null) => Promise<boolean>) | null = null;
 
@@ -150,7 +152,9 @@ export class PageSession {
     this.cost = performance.now() - start;
     this.state.value = { is: 'saving' };
     try {
-      const s = await this.write(text, keep);
+      const cut = text.length < this.text.length - 20;
+      const s = await this.write(text, keep || (cut && !this.cutting));
+      this.cutting = cut || (this.cutting && text.length < this.text.length);
       this.text = text;
       this.rev = s.rev;
       this.state.value = this.pending ? { is: 'editing' } : { is: 'saved', at: s.at };
@@ -197,12 +201,19 @@ export class PageSession {
       return null;
     }
     const mine = this.pending?.();
-    this.pending = this.since = null;
     if (mine !== undefined && mine !== s.theirs) {
-      const a = await this.storage.savePage(this.ref, mine, s.rev, true);
-      const b = await this.storage.savePage(this.ref, s.theirs, a.rev, true);
-      this.rev = b.rev;
+      try {
+        const a = await this.storage.savePage(this.ref, mine, s.rev, true);
+        this.state.value = { ...s, rev: a.rev }; // when the second one fails, the question is still the same
+        const b = await this.storage.savePage(this.ref, s.theirs, a.rev, true);
+        this.rev = b.rev;
+      } catch (e) {
+        // The words here stay until both are safe. Changed once more meanwhile: the question is about what is there now.
+        if (e instanceof StoreError && e.code === 'conflict') this.state.value = { is: 'conflict', theirs: e.text!, rev: e.rev! };
+        throw e;
+      }
     }
+    this.pending = this.since = null;
     this.text = s.theirs;
     this.state.value = { is: 'saved', at: Date.now() };
     this.well();

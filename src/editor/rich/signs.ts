@@ -1,8 +1,9 @@
 // Signs that turn into a style while someone types: `**bold**`, `*italic*`, `~~gone~~`. A sign only counts right
 // beside a word, as it does in Markdown. `2 * pi * r` and `2 ** 8` are sums, and stay as they were typed.
 // `__` is left alone: `__init__` is a name. In a file it still reads as bold, as Markdown has it.
-import { markInputRule, markPasteRule, PasteRule, type AnyExtension, type Command, type CommandProps, type Mark, type Node } from '@tiptap/core';
+import { Extension, InputRule, markInputRule, markPasteRule, PasteRule, type AnyExtension, type Command, type CommandProps, type Mark, type Node } from '@tiptap/core';
 import type { MarkType } from '@tiptap/pm/model';
+import type { Transform } from '@tiptap/pm/transform';
 import { alsoIndented, breakIndented, codeToWords, dropIndent } from './indent';
 import { pasted } from './paste';
 
@@ -19,16 +20,46 @@ const onlyInWords = (rules: PasteRule[]) => rules.map((r) => new PasteRule({
   handler: (p) => (pasted.asItIs || p.state.doc.rangeHasMark(p.range.from, p.range.to, p.state.schema.marks.code) ? null : r.handler(p)),
 }));
 
+/** What is typed after the closing sign looks as the sign did: the new style ends there, and so does any other one inside it. */
+const thenAsBefore = (rules: InputRule[], type: MarkType) => rules.map((r) => new InputRule({
+  find: r.find,
+  undoable: r.undoable,
+  handler(p) {
+    const { tr } = p.state, marks = type.removeFromSet(tr.doc.resolve(p.range.to).nodeBefore?.marks ?? []), done = r.handler(p);
+    if (tr.steps.length) tr.setStoredMarks(marks);
+    return done;
+  },
+}));
+
+/**
+ * Undo right after signs became a style: they come back as they were typed. The editor's own command writes the last
+ * sign once more in the style of the word before it, so the last star of `*a **b***` came back bold.
+ */
+export const SignsBack = Extension.create({
+  name: 'signsBack',
+  addCommands: () => ({
+    undoInputRule: () => ({ state, tr, dispatch }) => {
+      const last = state.plugins.find((p) => (p.spec as { isInputRules?: boolean }).isInputRules)?.getState(state) as { transform: Transform } | null;
+      if (last && dispatch) for (let i = last.transform.steps.length - 1; i >= 0; i--) tr.step(last.transform.steps[i].invert(last.transform.docs[i]));
+      return !!last;
+    },
+  }),
+});
+
 /** The editor's own parts, with these rules in place of theirs. */
 export const withSigns = (e: AnyExtension): AnyExtension => {
   if (SIGNS[e.name]) {
     return e.extend({
-      addInputRules() { return typedRules(e.name).map((find) => markInputRule({ find, type: this.type as unknown as MarkType })); },
+      addInputRules() { const type = this.type as unknown as MarkType; return thenAsBefore(typedRules(e.name).map((find) => markInputRule({ find, type })), type); },
       addPasteRules() { return onlyInWords(pastedRules(e.name).map((find) => markPasteRule({ find, type: this.type as unknown as MarkType }))); },
     });
   }
   // Code can be a link, or bold, as in Markdown.
-  if (e.name === 'code') return (e as Mark).extend({ excludes: '', addPasteRules() { return onlyInWords(this.parent?.() ?? []); } });
+  if (e.name === 'code') return (e as Mark).extend({
+    excludes: '',
+    addInputRules() { return thenAsBefore(this.parent?.() ?? [], this.type); },
+    addPasteRules() { return onlyInWords(this.parent?.() ?? []); },
+  });
   if (e.name === 'hardBreak') return (e as Node).extend({
     // How it was written in the file: see asWritten in format/inline.ts.
     addAttributes: () => ({ source: { default: null, rendered: false } }),

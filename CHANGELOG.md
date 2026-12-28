@@ -12,7 +12,8 @@ A new app that opens the same notebooks. The first app is still in this reposito
 - Ink: pen, highlighter, shapes and an eraser, on a sheet of its own or over a picture.
 - Tables, to-do lists, headings, quotes and coloured code. `/` shows everything a page can hold.
 - Links between pages that survive a new name and a new place, tags, find and replace, and a search over everything.
-- Python-style indenting in both kinds of page. Pasted code keeps its indents and its names.
+- Python-style indenting in both kinds of page. Pasted code keeps its indents and its names, and what comes from Word or Google Docs keeps its bold, italics and tables.
+- Web addresses become links as you type them. Names like `main.py` stay names.
 - Pages from other Markdown programs: formulas, footnotes and call-outs stay in the file exactly as they were written.
 
 **Your notes**
@@ -21,7 +22,7 @@ A new app that opens the same notebooks. The first app is still in this reposito
 - New pages are folders with a Markdown file and its pictures, videos and drawings beside it. Any program can read them.
 - Earlier versions of every page and of every drawing, with a picture of each drawing before you bring it back. When a page or a drawing was wiped, the full version from before that stays in the history, also of a drawing that is gone from its page.
 - A trash you can look into and restore from. A backup as one `.zip` that is read back and checked.
-- Every save is whole or does not happen. A change made by another program is never written over. Words that cannot be saved are kept aside and offered again.
+- It saves while you write, every few seconds, also when you never pause. Every save is whole or does not happen. A change made by another program is never written over. Words that cannot be saved are kept aside and offered again.
 - Bring in `.txt` and `.md` files and folders. Take pages out as files, as one web page or as a PDF.
 
 **The window**

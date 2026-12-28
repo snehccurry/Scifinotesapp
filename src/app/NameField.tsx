@@ -11,7 +11,8 @@ export function NameField({ value, label, onDone }: { value: string; label: stri
     done.current = true;
     onDone(v, byKey);
   };
-  useLayoutEffect(() => { el.current?.focus(); el.current?.select(); }, []);
+  // The row may also go away while someone types, such as when a page from another section comes to the front.
+  useLayoutEffect(() => { const i = el.current!; i.focus(); i.select(); return () => finish(i.value); }, []);
   return (
     <input ref={el} class="name-field" defaultValue={value} aria-label={label} maxLength={200} spellcheck={false} autocomplete="off"
       onClick={(e) => e.stopPropagation()} onDblClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}

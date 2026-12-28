@@ -1,5 +1,5 @@
-import { Extension, Node, type Extensions } from '@tiptap/core';
-import { NodeSelection } from '@tiptap/pm/state';
+import { Extension, Node, type Editor, type Extensions } from '@tiptap/core';
+import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { StarterKit } from '@tiptap/starter-kit';
 import type { Embed } from '../../format/embed';
@@ -9,10 +9,10 @@ import type { PageContext } from '../types';
 import { Code } from './code';
 import { findMarks } from './find';
 import { Indent, Tabs } from './indent';
-import { linkMarks, Wiki } from './links';
+import { isAddress, linkMarks, typedLinks, Wiki } from './links';
 import { Item, toggleBullets, toggleTask, toggleTaskList } from './list';
 import { Moves } from './moves';
-import { withSigns } from './signs';
+import { SignsBack, withSigns } from './signs';
 import { inTable, leaveTable, tableExtensions, tableMarkdown } from './table';
 
 /** A picture, video, sound, 3D drawing or ink. What it looks like is up to the block registered for its type. */
@@ -128,6 +128,14 @@ export function selectedBlock(view: EditorView): BlockView | null {
   return (dom && views.get(dom)) ?? null;
 }
 
+/** To the first word of the page. The browser finds no way there when the page begins with a box to tick or with code. */
+function toTop({ state, view }: Editor, select = false): boolean {
+  const top = Selection.atStart(state.doc);
+  if (!(top instanceof TextSelection)) return false;
+  view.dispatch(state.tr.setSelection(select ? TextSelection.between(state.selection.$anchor, top.$from) : top).scrollIntoView());
+  return true;
+}
+
 /** Keys the app gives to something else are taken away from the editor, and marks that follow the words are drawn. */
 const Keys = Extension.create<{ page: PageContext | null }>({
   name: 'scifiKeys',
@@ -138,6 +146,8 @@ const Keys = Extension.create<{ page: PageContext | null }>({
       'Mod-Enter': () => (inTable(this.editor) ? leaveTable(this.editor) : this.editor.isActive('codeBlock') ? this.editor.commands.exitCode() : toggleTask(this.editor)),
       // Right after signs became a style, a list or a heading, the first undo brings back what was typed.
       'Mod-z': () => this.editor.commands.undoInputRule(),
+      'Mod-Home': () => toTop(this.editor),
+      'Mod-Shift-Home': () => toTop(this.editor, true),
       'Mod-Alt-0': () => this.editor.commands.setParagraph(),
       'Mod-Shift-8': () => toggleBullets(this.editor),
       'Mod-Shift-9': () => toggleTaskList(this.editor),
@@ -154,12 +164,12 @@ const Keys = Extension.create<{ page: PageContext | null }>({
 export function richExtensions(page: PageContext | null): Extensions {
   return [
     Indent, // first, so that lists, tables and code are asked before it
-    StarterKit.extend({ addExtensions() { return (this.parent?.() ?? []).map(withSigns); } }).configure({
+    StarterKit.extend({ addExtensions() { return (this.parent?.() ?? []).map((e) => (e.name === 'link' ? typedLinks(e) : withSigns(e))); } }).configure({
       underline: false, // Markdown has no underline
       listItem: false, // ours have a box to tick
       codeBlock: false, // ours have colours and the keys of a plain page
       heading: { levels: [1, 2, 3, 4, 5, 6] },
-      link: { openOnClick: false, autolink: true, defaultProtocol: 'https', HTMLAttributes: { target: null, rel: null } },
+      link: { openOnClick: false, autolink: false, shouldAutoLink: isAddress, defaultProtocol: 'https', HTMLAttributes: { target: null, rel: null } },
       dropcursor: { color: 'var(--accent)', width: 2 },
     }),
     Item,
@@ -168,6 +178,7 @@ export function richExtensions(page: PageContext | null): Extensions {
     Wiki.configure({ page }),
     EmbedNode.configure({ page }),
     Keys.configure({ page }),
+    SignsBack,
     Moves,
     Tabs,
     raw('rawBlock', false),

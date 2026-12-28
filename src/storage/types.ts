@@ -160,7 +160,8 @@ export interface Storage {
   fillFile(page: Ref, name: string, data: Uint8Array, at: number): Promise<FileInfo>;
   /**
    * Write a small file whole. `replace` overwrites the file of that very name; drawings keep the old one in history.
-   * Without it the name is tidied and made free: use the one that comes back.
+   * Without it the name is tidied and made free: use the one that comes back. `keep`: the old one of a drawing becomes
+   * an earlier version no matter what.
    */
-  writeFile(page: Ref, name: string, data: Uint8Array | string, replace: boolean): Promise<FileInfo>;
+  writeFile(page: Ref, name: string, data: Uint8Array | string, replace: boolean, keep?: boolean): Promise<FileInfo>;
 }

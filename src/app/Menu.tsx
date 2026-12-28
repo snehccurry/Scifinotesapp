@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { giveBack } from './Dialog';
 import { Icon, type IconName } from './Icon';
 
 export type MenuItem = { label: string; icon?: IconName; keys?: string; danger?: boolean; checked?: boolean; off?: boolean; deep?: number; run(): void } | 'line' | { colors: string[]; now: string | null; pick(c: string | null): void };
@@ -30,7 +31,7 @@ const tidy = (items: MenuItem[]) => items.filter((it, i) => it !== 'line' || (i 
 export function MenuHost() {
   const m = open.value, box = useRef<HTMLDivElement>(null);
   const shut = (focus = true) => {
-    if (focus) m?.back?.focus?.();
+    if (focus) giveBack(m?.back);
     open.value = null;
   };
   useLayoutEffect(() => {

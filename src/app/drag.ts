@@ -2,7 +2,7 @@
 // browser's drag and drop, so it looks the same everywhere and Escape always stops it.
 import { signal } from '@preact/signals';
 import type { App } from '../core/app';
-import { depthOf, parentOf } from '../core/names';
+import { depthOf, follow, parentOf } from '../core/names';
 import type { Ref } from '../storage/types';
 
 type Where = 'before' | 'after' | 'into';
@@ -42,6 +42,8 @@ export async function nudge(app: App, ref: Ref, by: 1 | -1) {
 export function startDrag(app: App, e: PointerEvent, ref: Ref, label: string, onStart: () => void = () => {}) {
   if (e.button !== 0 || e.pointerType === 'touch') return; // a finger scrolls the list; "Move to" is in the menu
   const { clientX: x0, clientY: y0 } = e;
+  const hear = (from: Ref, to: Ref) => { ref = follow(ref, from, to); }; // the press may have kept a new name for it
+  app.onMoved.push(hear);
   const move = (m: PointerEvent) => {
     if (!drag.value && Math.hypot(m.clientX - x0, m.clientY - y0) < 7) return;
     if (!drag.value) onStart();
@@ -55,6 +57,7 @@ export function startDrag(app: App, e: PointerEvent, ref: Ref, label: string, on
     drag.value = { ref, label, x: m.clientX, y: m.clientY, over: target(ref, row?.dataset.ref ?? null, r && m.clientY < r.top + r.height / 2 ? 'top' : 'bottom') };
   };
   const end = (drop: boolean) => {
+    app.onMoved.splice(app.onMoved.indexOf(hear), 1);
     removeEventListener('pointermove', move);
     removeEventListener('pointerup', up);
     removeEventListener('pointercancel', stop);

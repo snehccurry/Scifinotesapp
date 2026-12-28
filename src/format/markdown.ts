@@ -1,11 +1,11 @@
 // Page text (Markdown on disk) to editor document and back. The rule for anything the editor has no node for,
 // such as HTML or another app's extras: keep the exact source in a `rawBlock` or `rawInline`, show it as
 // text, never run it, and write it back untouched.
-import type { Node as PMNode, Schema } from '@tiptap/pm/model';
+import { Fragment, type Node as PMNode, type Schema } from '@tiptap/pm/model';
 import markdownIt, { type MarkdownIt, type Token } from 'markdown-it';
 import { MarkdownParser, MarkdownSerializer, type ParseSpec } from 'prosemirror-markdown';
 import { readEmbed, writeEmbed, type Embed } from './embed';
-import { asWritten, writeInline } from './inline';
+import { asWritten, STILL_WORDS, writeInline, type InlineOptions } from './inline';
 import { readKept } from './kept';
 
 type NodeWriter = ConstructorParameters<typeof MarkdownSerializer>[0][string];
@@ -131,6 +131,7 @@ const base: MarkdownRule = {
         let fresh = true; // nothing of the line was there yet, but perhaps the start of a link
         t.children?.forEach((c, k) => {
           if (c.type === 'softbreak' || c.type === 'hardbreak') fresh = true;
+          else if (c.type === 'text_special' && c.markup === STILL_WORDS && t.children![k + 1]?.type === 'html_inline') c.content = '';
           else if (!c.nesting && (c.type !== 'text' || c.content)) {
             const box = !k && tokens[i - 2]?.type === 'list_item_open' ? /^\[[ xX]\][ \t]+/.exec(c.content)?.[0].length ?? 0 : 0, lead = fresh && c.type === 'text' ? /^\u00a0*/.exec(c.content.slice(box))![0].length : 0;
             if (lead) c.content = c.content.slice(0, box) + ' '.repeat(lead) + c.content.slice(box + lead);
@@ -182,7 +183,7 @@ const base: MarkdownRule = {
         if (item && !boxed && starts(item.maybeChild(1))) return s.write();
         // Blank lines at the very end are dropped, and an item with a box needs no other sign of life.
         if (more(parent, i) && !boxed) s.write(EMPTY);
-      } else words(s, n, false, boxed);
+      } else words(s, n, false, boxed, item !== null && !boxed);
       s.closeBlock(n);
     },
     text: (s, n) => s.text(n.text ?? '', true),
@@ -236,7 +237,7 @@ const base: MarkdownRule = {
 
 type Writer = Parameters<NodeWriter>[0];
 /** `cell` is set where everything has to stay on one line. */
-type Inside = Writer & { cell?: boolean; inlineContext: { text: string; markup: never[]; start: boolean } | null; options: CodecOptions; flushClose(lines: number): void };
+type Inside = Writer & { cell?: boolean; inlineContext: { text: string; markup: never[]; start: boolean } | null; options: CodecOptions & Pick<InlineOptions, 'html'>; flushClose(lines: number): void };
 
 /** Nothing to read in it. */
 function bare(p: PMNode) {
@@ -269,9 +270,15 @@ function apart(s: Writer, list: PMNode, parent: PMNode, i: number): boolean {
   return before % 2 > 0;
 }
 
+/** Code that became words has its line breaks inside the text. In words each of them is a break of its own, or the file reads as something else. */
+export function lined(text: PMNode): PMNode[] {
+  const { schema } = text.type;
+  return text.text!.split(/\r\n?|\n/).flatMap((l, i) => [...(i ? [schema.nodes.hardBreak.create(null, null, text.marks)] : []), ...(l ? [schema.text(l, text.marks)] : [])]);
+}
+
 /** The words of a paragraph, a heading or a cell. */
-export function words(s: Writer, n: PMNode, oneLine = n.type.name === 'heading', boxed = false) {
-  const w = s as Inside;
+export function words(s: Writer, given: PMNode, oneLine = given.type.name === 'heading', boxed = false, item = false) {
+  const w = s as Inside, n = /[\r\n]/.test(given.textContent) ? given.copy(Fragment.from(given.content.content.flatMap((c) => (c.isText ? lined(c) : [c])))) : given;
   s.write();
   const captured = (run: () => void) => {
     const old = w.inlineContext, cell = w.cell;
@@ -286,6 +293,8 @@ export function words(s: Writer, n: PMNode, oneLine = n.type.name === 'heading',
   const text = writeInline(n, {
     oneLine,
     boxed,
+    item,
+    html: w.options.html,
     heading: n.type.name === 'heading',
     node: (x, parent, i) => captured(() => s.render(x, parent, i)),
     mark: (m, open, parent, i) => s.markString(m, open, parent, i),
@@ -353,6 +362,10 @@ export function makeCodec(schema: Schema, extra: MarkdownRule[] = [], o: CodecOp
     });
   }
 
+  const html = (line: string, first: boolean) => {
+    const [t, words] = first ? md.parse(line, {}) : md.parse(`x\n${line}`, {}).slice(3);
+    return first ? t.type !== 'paragraph_open' || !words.content : !!t;
+  };
   const parser = new MarkdownParser(schema, md, read);
   const writer = new MarkdownSerializer(Object.assign({}, ...rules.map((r) => r.writeNodes)), Object.assign({}, ...rules.map((r) => r.writeMarks)), { hardBreakNodeName: 'hardBreak', strict: true });
   return {
@@ -361,7 +374,7 @@ export function makeCodec(schema: Schema, extra: MarkdownRule[] = [], o: CodecOp
       return doc.childCount ? doc : schema.topNodeType.createAndFill()!;
     },
     serialize(doc) {
-      const out = writer.serialize(doc, { tightLists: true, href: o.href } as never).replace(/\n+$/, '') + '\n';
+      const out = writer.serialize(doc, { tightLists: true, href: o.href, html } as never).replace(/\n+$/, '') + '\n';
       // A line across the very top would make the first part look like another app's front matter.
       return out === '\n' ? '' : splitFront(out)[0] ? out.replace(/^---/, '***') : out;
     },

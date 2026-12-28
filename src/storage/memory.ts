@@ -359,7 +359,7 @@ export class MemoryStorage implements Storage {
     if (!this.urls.has(bytes)) this.urls.set(bytes, URL.createObjectURL(new Blob([bytes as BlobPart], { type: this.info(name, 0).mime })));
     return this.urls.get(bytes)!;
   }
-  private store(page: Ref, name: string, bytes: Uint8Array, replace: boolean, back = false) {
+  private store(page: Ref, name: string, bytes: Uint8Array, replace: boolean, back = false, keep = false) {
     const p = this.rich(page), base = name.split(/[/\\]/).pop()!;
     this.info(base, 0);
     if (replace) {
@@ -367,7 +367,7 @@ export class MemoryStorage implements Storage {
       const old = p.files.get(name);
       if (old && kindOf(name) === 'drawing') {
         const past = p.drawn?.get(name) ?? [], now = Date.now(), was = new TextDecoder().decode(old);
-        if (past[0]?.text !== was && (!past.length || now - past[0].at >= 300_000 || lostAPart(was, new TextDecoder().decode(bytes)) || muchLess(past[0].text, was))) (p.drawn ??= new Map()).set(name, [{ id: `${this.uid()}.json`, at: now, text: was }, ...past]);
+        if (past[0]?.text !== was && (keep || !past.length || now - past[0].at >= 300_000 || lostAPart(was, new TextDecoder().decode(bytes)) || muchLess(past[0].text, was))) (p.drawn ??= new Map()).set(name, [{ id: `${this.uid()}.json`, at: now, text: was }, ...past]);
       }
       p.files.set(name, bytes);
       return this.info(name, bytes.length);
@@ -403,7 +403,7 @@ export class MemoryStorage implements Storage {
     all.set(data, at);
     return this.store(page, name, all, true);
   }
-  async writeFile(page: Ref, name: string, data: Uint8Array | string, replace: boolean) {
-    return this.store(page, name, typeof data === 'string' ? new TextEncoder().encode(data) : data, replace);
+  async writeFile(page: Ref, name: string, data: Uint8Array | string, replace: boolean, keep = false) {
+    return this.store(page, name, typeof data === 'string' ? new TextEncoder().encode(data) : data, replace, false, keep);
   }
 }

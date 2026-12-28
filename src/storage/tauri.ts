@@ -105,8 +105,8 @@ export class TauriStorage implements Storage {
     return this.call('append_file', data, { 'x-page': encodeURIComponent(page), 'x-name': encodeURIComponent(name), 'x-offset': String(at), 'x-fill': '1' });
   }
 
-  writeFile(page: Ref, name: string, data: Uint8Array | string, replace: boolean) {
+  writeFile(page: Ref, name: string, data: Uint8Array | string, replace: boolean, keep = false) {
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-    return this.call('write_file', bytes, { 'x-page': encodeURIComponent(page), 'x-name': encodeURIComponent(name), 'x-replace': replace ? '1' : '0' });
+    return this.call('write_file', bytes, { 'x-page': encodeURIComponent(page), 'x-name': encodeURIComponent(name), 'x-replace': replace ? '1' : '0', 'x-keep': keep ? '1' : '0' });
   }
 }

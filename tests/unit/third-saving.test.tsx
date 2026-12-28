@@ -198,6 +198,22 @@ describe('somebody who goes on without a pause', () => {
     expect(typed.length - aside.at(-1)!.length).toBeLessThanOrEqual(22);
     expect(await words()).toBe('theirs');
   });
+  it('keeps the full drawing when it is rubbed out line by line without a pause, and no version for a small Undo', async () => {
+    await show('Start\n');
+    const d = new InkFile(app, { page, name: 'Notes' });
+    await d.open();
+    for (let i = 1; i <= 6; i++) { d.change(lines(i * 40, EMPTY)); await vi.advanceTimersByTimeAsync(1500); }
+    const count = async () => Promise.all((await store.fileHistory(page, 'Notes.ink.json')).map(async (v) => readInk(await store.fileHistoryRead(page, 'Notes.ink.json', v.id)).drawing.strokes.length));
+    const before = (await count()).length;
+    for (const n of [239, 240, 238, 240]) { d.change(lines(n, EMPTY)); await vi.advanceTimersByTimeAsync(1500); }
+    expect(await count()).toHaveLength(before);
+    for (let n = 239; n >= 1; n--) { d.change(lines(n, EMPTY)); await vi.advanceTimersByTimeAsync(100); }
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await count()).toContain(240);
+    expect((await count()).length).toBeLessThanOrEqual(before + 8); // a fifth gone in one save is kept as well
+    expect(readInk((await text('Notes.ink.json'))!).drawing.strokes).toHaveLength(1);
+    d.end();
+  });
   it('has the lines of a drawing on the disk too', async () => {
     await show('Start\n');
     const d = new InkFile(app, { page, name: 'Notes' });

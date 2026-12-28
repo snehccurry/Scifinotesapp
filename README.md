@@ -41,7 +41,7 @@ Type `/` on a page to see everything you can put there, or press **Ctrl+K** and 
 
 - **Ordinary files.** A page is a Markdown file with its pictures beside it, in `Documents\SciFiNotes\<notebook>\<section>\`. Any other program can read them.
 - **Old notebooks open as they are.** Pages from the first app stay `.txt` files, and opening them changes nothing.
-- **It saves by itself**, keeps earlier versions of every page and every drawing, and never writes over a change made by another program.
+- **It saves by itself** every few seconds while you write, keeps earlier versions of every page and every drawing, and never writes over a change made by another program.
 - **Deleting goes to the trash**, where you can look at a page and put it back with everything on it.
 - **A backup is one `.zip`** that any program can open. Bringing notes back never replaces what is there.
 - **It never goes online by itself.** No account, no counting, no updates of its own.
