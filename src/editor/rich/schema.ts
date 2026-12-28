@@ -8,10 +8,12 @@ import { blockFor, views, type BlockContext, type BlockView } from '../blocks';
 import type { PageContext } from '../types';
 import { Code } from './code';
 import { findMarks } from './find';
+import { Indent, Tabs } from './indent';
 import { linkMarks, Wiki } from './links';
 import { Item, toggleTask, toggleTaskList } from './list';
 import { Moves } from './moves';
-import { tableExtensions, tableMarkdown } from './table';
+import { withSigns } from './signs';
+import { inTable, leaveTable, tableExtensions, tableMarkdown } from './table';
 
 /** A picture, video, sound, 3D drawing or ink. What it looks like is up to the block registered for its type. */
 export const EmbedNode = Node.create<{ page: PageContext | null }>({
@@ -133,7 +135,9 @@ const Keys = Extension.create<{ page: PageContext | null }>({
   addOptions: () => ({ page: null }),
   addKeyboardShortcuts() {
     return {
-      'Mod-Enter': () => (this.editor.isActive('codeBlock') ? this.editor.commands.exitCode() : toggleTask(this.editor)),
+      'Mod-Enter': () => (inTable(this.editor) ? leaveTable(this.editor) : this.editor.isActive('codeBlock') ? this.editor.commands.exitCode() : toggleTask(this.editor)),
+      // Right after signs became a style, a list or a heading, the first undo brings back what was typed.
+      'Mod-z': () => this.editor.commands.undoInputRule(),
       'Mod-Alt-0': () => this.editor.commands.setParagraph(),
       'Mod-Shift-9': () => toggleTaskList(this.editor),
       Tab: () => { const b = selectedBlock(this.editor.view); b?.enter?.(); return !!b?.enter; },
@@ -148,7 +152,8 @@ const Keys = Extension.create<{ page: PageContext | null }>({
 
 export function richExtensions(page: PageContext | null): Extensions {
   return [
-    StarterKit.configure({
+    Indent, // first, so that lists, tables and code are asked before it
+    StarterKit.extend({ addExtensions() { return (this.parent?.() ?? []).map(withSigns); } }).configure({
       underline: false, // Markdown has no underline
       listItem: false, // ours have a box to tick
       codeBlock: false, // ours have colours and the keys of a plain page
@@ -163,6 +168,7 @@ export function richExtensions(page: PageContext | null): Extensions {
     EmbedNode.configure({ page }),
     Keys.configure({ page }),
     Moves,
+    Tabs,
     raw('rawBlock', false),
     raw('rawInline', true),
     ...parts.flatMap((p) => p.extensions?.(page) ?? []),

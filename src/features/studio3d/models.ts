@@ -15,7 +15,7 @@ export interface Ready { /** Fills a box of size one, around the middle. */ obje
 
 export const kindOf = (name: string): ModelKind | null => { const e = name.split('.').pop()?.toLowerCase(); return e === 'glb' || e === 'obj' || e === 'stl' ? e : null; };
 const many = (n: number) => { if (n > MODEL_LIMITS.triangles) throw new BadModel(`This model has ${Math.round(n / 1000).toLocaleString('en')},000 triangles. The most this app can show is ${MODEL_LIMITS.triangles / 1000},000. Make it simpler in the program it came from.`); };
-const DAMAGED = 'This model file is damaged or cut off.';
+const DAMAGED = 'This model file is damaged or cut off.', NOTHING = 'There is no solid shape in this file.';
 
 /** Look a file over before it is opened. Throws a BadModel that says what is wrong. */
 export function checkModel(kind: ModelKind, bytes: Uint8Array): void {
@@ -98,7 +98,7 @@ export function readStl(b: Uint8Array): Float32Array {
     out = new Float32Array(l.slice(0, Math.floor(l.length / 9) * 9));
     many(out.length / 9);
   }
-  if (!out.length) throw new BadModel('There is no solid shape in this file.');
+  if (!out.length) throw new BadModel(NOTHING);
   if (!out.every(Number.isFinite)) throw new BadModel(DAMAGED);
   return out;
 }
@@ -132,9 +132,10 @@ export async function readModel(kind: ModelKind, bytes: Uint8Array): Promise<Rea
       manager.setURLModifier((url) => (url.startsWith('blob:') ? url : 'blob:none'));
       const g = await new GLTFLoader(manager).parseAsync(bytes.slice().buffer, '');
       root = g.scene ?? g.scenes[0];
+      if (!root) throw new BadModel(NOTHING);
     }
+    return tidy(root, UNITS[kind]);
   } catch (e) { throw e instanceof BadModel ? e : new BadModel(DAMAGED); }
-  return tidy(root, UNITS[kind]);
 }
 
 /** Only surfaces are kept, each at its place, and the whole fills a box of size one. */
@@ -159,7 +160,7 @@ function tidy(root: Object3D, unit: Matrix4): Ready {
     box.expandByObject(part, true);
     object.add(part);
   });
-  if (!object.children.length || box.isEmpty()) throw new BadModel('There is no solid shape in this file.');
+  if (!object.children.length || box.isEmpty()) throw new BadModel(NOTHING);
   const size = box.getSize(new Vector3()), mid = box.getCenter(new Vector3());
   if (![...size.toArray(), ...mid.toArray()].every(Number.isFinite) || !(size.length() > 0)) throw new BadModel(DAMAGED);
   const fit = new Matrix4().makeScale(1 / (size.x || 1), 1 / (size.y || 1), 1 / (size.z || 1)).multiply(new Matrix4().makeTranslation(-mid.x, -mid.y, -mid.z));

@@ -8,8 +8,9 @@ import { tellChange, tellDrop, tellFollow, tellKey, tellPaste } from '../hooks';
 import type { EditorOptions, PageEditor } from '../types';
 import { stampText } from '../plain/keys';
 import * as finding from './find';
+import { isVacant } from './indent';
 import { linkPlugin, renamed } from './links';
-import { looksLikeMarkdown, paragraphs } from './paste';
+import { looksLikeMarkdown, paragraphs, powers } from './paste';
 import { markdownRules, richExtensions } from './schema';
 
 export interface RichEditor extends PageEditor {
@@ -67,6 +68,7 @@ export function richEditor(o: EditorOptions): RichEditor {
         auxclick: (_v, e) => (e.button === 1 ? follow(e) : false),
         blur: () => { tellChange(self, 'left'); return false; },
       },
+      transformPastedHTML: powers,
       clipboardTextParser(text, _c, plain) {
         const nodes = !plain && looksLikeMarkdown(text) ? codec.parse(text.replace(/\r\n?/g, '\n')).content : Fragment.from(paragraphs(text, editor.schema));
         const open = (n: PMNode | null) => (n?.type.name === 'paragraph' ? 1 : 0);
@@ -77,7 +79,8 @@ export function richEditor(o: EditorOptions): RichEditor {
         const only = slice.content.childCount === 1 ? slice.content.firstChild! : null;
         if (only?.isTextblock || slice.content.firstChild?.isInline) return slice.content.textBetween(0, slice.content.size, '\n', (n) => (n.type.name === 'hardBreak' ? '\n' : (n.type.spec.renderText ? String(n.attrs.source ?? '') : '')));
         try {
-          return codec.serialize(editor.schema.topNodeType.create(null, slice.content)).trimEnd();
+          // Other programs, such as one for Python, want an indent of ordinary spaces.
+          return codec.serialize(editor.schema.topNodeType.create(null, slice.content)).trimEnd().replace(/^((?:> |[-*] |\d+\. | )*)(\u00a0+)/gm, (_m, marks: string, lead: string) => marks + ' '.repeat(lead.length));
         } catch {
           return slice.content.textBetween(0, slice.content.size, '\n\n', '\n');
         }
@@ -119,7 +122,7 @@ export function richEditor(o: EditorOptions): RichEditor {
     // Out of a table cell: a block does not fit there.
     for (let d = $p.depth; d > 0; d--) if ($p.node(d).type.name === 'table') $p = tr.doc.resolve($p.after(d));
     const content = Fragment.from(nodes);
-    if ($p.parent.isTextblock && !$p.parent.content.size && $p.node(-1).canReplace($p.index(-1), $p.indexAfter(-1), content)) {
+    if (isVacant($p.parent) && $p.node(-1).canReplace($p.index(-1), $p.indexAfter(-1), content)) {
       [at, end] = [$p.before(), $p.after()];
     } else {
       let d = $p.parent.isTextblock ? $p.depth - 1 : $p.depth;

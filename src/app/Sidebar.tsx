@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { App } from '../core/app';
 import { keysOf } from '../core/commands';
 import { depthOf, parentOf } from '../core/names';
+import { firstWords } from '../core/peek';
 import type { NotebookNode, PageMeta, Ref, SectionNode } from '../storage/types';
 import { dropClass, nudge, startDrag, wasDragged } from './drag';
 import { Icon } from './Icon';
@@ -29,12 +30,17 @@ function rowKeys(e: KeyboardEvent) {
 function editKeys(app: App, r: Ref, e: KeyboardEvent) {
   const by = e.altKey && { ArrowUp: -1, ArrowDown: 1 }[e.key];
   if (e.key === 'F2') app.renaming.value = r;
-  else if (e.key === 'Delete') void app.remove(r);
+  else if (e.key === 'Delete') { if (!e.repeat) void app.remove(r, true); } // a key held down must not empty the list
   else if (by) void nudge(app, r, by as 1 | -1).then(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-ref="${CSS.escape(r)}"]`)?.focus()));
   else return;
   e.preventDefault();
   e.stopPropagation();
 }
+const named = (app: App, r: Ref) => (name: string | null, byKey: boolean) => {
+  app.renaming.value = null;
+  if (byKey) app.focusRow(r);
+  if (name !== null) void app.rename(r, name);
+};
 /** What a menu of a notebook, section or page has besides its own lines. */
 const extra = (app: App, r: Ref): MenuItem[] => slots.nodeMenu.flatMap((m) => m.items(app, r));
 
@@ -50,19 +56,23 @@ export function Notebooks({ app }: { app: App }) {
       ...extra(app, n.ref),
       { label: 'Show in File Explorer', icon: 'folder', run: () => void app.host.reveal(n.ref) },
       'line',
-      { label: 'Move to trash', icon: 'trash', keys: 'Delete', danger: true, run: () => void app.remove(n.ref) },
+      { label: 'Move to trash', icon: 'trash', keys: 'Delete', danger: true, run: () => void app.remove(n.ref, true) },
     ] satisfies MenuItem[]);
   };
   const title = (n: NotebookNode | SectionNode) => app.renaming.value === n.ref
-    ? <NameField value={n.title} label="Name" onDone={(v) => { app.renaming.value = null; if (v !== null) void app.rename(n.ref, v); }} />
+    ? <NameField value={n.title} label="Name" onDone={named(app, n.ref)} />
     : <span class="row-title">{n.title}</span>;
-  const tree = app.tree.value, here = app.section.value;
+  const tree = app.tree.value, here = app.section.value, want = app.wantRow.value, list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = want && list.current?.querySelector<HTMLElement>(`[data-ref="${CSS.escape(want)}"]`);
+    if (row && app.renaming.value !== want) { app.wantRow.value = null; row.focus(); }
+  });
   // Tab stops once in the list, on the section that is open. The arrow keys go on from there.
   const home = here && tree.find((n) => n.sections.some((s) => s.ref === here)), stop = home ? (closed.value.has(home.ref) ? home.ref : here) : tree[0]?.ref;
   return (
     <nav class="notebooks" aria-label="Notebooks">
       <header><h2>Notebooks</h2><button type="button" class="tool" title="New notebook" aria-label="New notebook" onClick={() => void app.newNotebook()}><Icon name="plus" /></button></header>
-      <div class="rows" onKeyDown={rowKeys}>
+      <div class="rows" ref={list} onKeyDown={rowKeys}>
         {tree.map((nb) => {
           const shut = closed.value.has(nb.ref);
           const flip = () => {
@@ -103,9 +113,6 @@ export function Notebooks({ app }: { app: App }) {
   );
 }
 
-const STAMP = /^— \d\d \p{L}+ \d{4}, \d\d:\d\d —\s*(?=\S)/u;
-const firstWords = (t: string | undefined) => (t ?? '').replace(STAMP, '').replace(/<!--.*?-->/g, '').replace(/^---\n[\s\S]*?\n---\n/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[ \t]*(#{1,6}|>|[-*+]|```\w*)[ \t]*/gm, '').replace(/[*_`\\]|<br>/g, '').trim().replace(/:?\s*\n\s*/g, ' · ').replace(/\s+/g, ' ').slice(0, 140);
-
 /** Rows have one height, so a section with thousands of pages only draws the ones that can be seen. */
 export const ROW = 52;
 const SPARE = 8;
@@ -130,6 +137,16 @@ export function Pages({ app }: { app: App }) {
     else if ((i + 1) * ROW > l.scrollTop + l.clientHeight) l.scrollTop = (i + 1) * ROW - l.clientHeight + 8;
   };
   useLayoutEffect(() => { show(pages.findIndex((p) => p.ref === open)); look(); }, [open, sec?.ref, pages.length]);
+  const want = app.wantRow.value;
+  useLayoutEffect(() => {
+    const i = want ? pages.findIndex((p) => p.ref === want) : -1;
+    if (i < 0) return;
+    app.wantRow.value = null;
+    focusOn.current = i;
+    show(i);
+    look();
+    setSeen((s) => ({ ...s }));
+  }, [want, pages]);
   useLayoutEffect(() => {
     if (focusOn.current === null) return;
     const row = list.current?.querySelector<HTMLElement>(`[data-i="${focusOn.current}"]`);
@@ -155,7 +172,7 @@ export function Pages({ app }: { app: App }) {
     ...extra(app, p.ref),
     { label: 'Show in File Explorer', icon: 'folder', run: () => void app.host.reveal(p.ref) },
     'line',
-    { label: 'Move to trash', icon: 'trash', keys: 'Delete', danger: true, run: () => void app.remove(p.ref) },
+    { label: 'Move to trash', icon: 'trash', keys: 'Delete', danger: true, run: () => void app.remove(p.ref, true) },
     'line',
     { label: 'Single click opens a new tab', checked: app.settings.value.clickNewTab, run: () => app.set({ clickNewTab: !app.settings.value.clickNewTab }) },
   ]);
@@ -221,9 +238,9 @@ export function Pages({ app }: { app: App }) {
             <Icon name={p.kind === 'plain' ? 'plain' : 'page'} />
             <span class="row-words">
               {app.renaming.value === p.ref
-                ? <NameField value={p.title} label="Page name" onDone={(v) => { app.renaming.value = null; if (v !== null) void app.rename(p.ref, v); }} />
+                ? <NameField value={p.title} label="Page name" onDone={named(app, p.ref)} />
                 : <span class="row-title">{p.title}</span>}
-              <small>{app.peeks.value[p.ref] === undefined ? '' : firstWords(app.peeks.value[p.ref]) || 'Empty'}</small>
+              <small>{app.peeks.value[p.ref] === undefined ? '' : firstWords(app.peeks.value[p.ref], p.kind === 'plain') || 'Empty'}</small>
             </span>
           </div>
         ))}

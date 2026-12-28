@@ -43,7 +43,8 @@
 .ProseMirror li.task input { appearance: none; width: 1.05em; height: 1.05em; margin: 0; border: 1px solid var(--accent-dim); border-radius: var(--r1); background: rgb(var(--bg) / 0.4); cursor: pointer; transition: background var(--fast); }
 .ProseMirror li.task input:hover { border-color: var(--accent); }
 .ProseMirror li.task input:checked { background: var(--accent); border-color: var(--accent); }
-.ProseMirror li.task input:checked::after { content: ""; display: block; width: 0.32em; height: 0.62em; margin: 0.08em auto 0; border: solid rgb(var(--bg)); border-width: 0 0.14em 0.14em 0; transform: rotate(42deg); }
+/* The tick is the one of every box (shell.css). Here it only grows with the words. */
+.ProseMirror li.task input:checked::after { width: 0.56em; height: 0.3em; margin-top: -0.13em; border-width: 0 0 0.13em 0.13em; }
 .ProseMirror li.task[data-checked="true"] > div > p { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--accent-dim); }
 .ProseMirror blockquote { margin: 1em 0 1.1em; padding: 0.1em 0 0.1em 1em; border-left: 2px solid var(--accent-dim); color: var(--muted); }
 .ProseMirror hr { border: 0; height: 1px; margin: 1.6em 0; background: var(--line-strong); }

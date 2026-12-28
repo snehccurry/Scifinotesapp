@@ -12,7 +12,8 @@ import { drawn } from '../media/files';
 import { overPicture } from '../media/over';
 import { pictureLayers } from '../media/picture';
 import { chosenInk, chosenPicture, InkBlock, InkOver } from './block';
-import { DRAWING, inkOf, PICTURE, pictureOf } from './drawing';
+import { DRAWING, inkOf, lookOf, PICTURE, pictureOf } from './drawing';
+import { readInk } from './file';
 import { KEYS } from './keys';
 import { drawOn, newInk, openBlock, PANEL, studio } from './open';
 import { InkPanel } from './room';
@@ -37,7 +38,7 @@ export function ink(app: App) {
   });
   pictureLayers.push((s, crop) => <InkOver key="ink" s={s} crop={crop} />);
   overPicture.push((e) => { const f = inkOf(e); return f ? pictureOf(f) : null; });
-  drawn.push({ type: 'ink', icon: 'pen', name: 'Ink drawing', file: DRAWING, picture: PICTURE });
+  drawn.push({ type: 'ink', icon: 'pen', name: 'Ink drawing', file: DRAWING, picture: PICTURE, look: async (_a, _p, text) => { const { drawing } = readInk(text); return { picture: lookOf(drawing), empty: !drawing.strokes.length }; } });
   // Ink over a picture is named by its drawing; the picture of it goes along, and keeps the name that belongs to it.
   carriers.push({
     more: async (page, names) => { const there = new Set((await app.storage.files(page)).map((f) => f.name)); return names.filter((n) => n.toLowerCase().endsWith(DRAWING)).map(pictureOf).filter((n) => there.has(n)); },

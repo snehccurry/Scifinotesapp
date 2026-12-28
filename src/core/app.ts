@@ -7,7 +7,7 @@ import { PageSession } from './session';
 import { changed, clampOpacity, clampText, DEFAULTS, switchLook, type Settings } from './settings';
 
 export interface Tab { key: number; session: PageSession }
-export interface Toast { id: number; text: string; tone?: 'bad'; action?: { label: string; run(): void } }
+export interface Toast { id: number; text: string; tone?: 'bad'; /** The thing in the trash it is about. */ about?: string; action?: { label: string; run(): void } }
 /** The panel over the page. A feature may add its own name and draw it in a slot (app/slots.ts). */
 export type Panel = 'palette' | 'shortcuts' | 'settings' | (string & {});
 export interface Question { title: string; text: string; yes: string; danger?: boolean; answer(ok: boolean): void }
@@ -27,6 +27,8 @@ export class App {
   readonly panel = signal<Panel | null>(null);
   /** The item whose name is being typed right now. */
   readonly renaming = signal<Ref | null>(null);
+  /** The row in the lists that gets the keyboard as soon as it is drawn. */
+  readonly wantRow = signal<Ref | null>(null);
   readonly toasts = signal<Toast[]>([]);
   readonly question = signal<Question | null>(null);
   /** Words from another time that never reached their page. */
@@ -436,8 +438,20 @@ export class App {
     return p.ref;
   }
 
-  /** Move to the trash, with a way back. Whole notebooks and sections ask first. */
-  async remove(r: Ref) {
+  /** Give the keyboard to a row of the lists, unless it does not come up soon. */
+  focusRow(r: Ref | null) {
+    this.wantRow.value = r;
+    if (r) setTimeout(() => { if (this.wantRow.value === r) this.wantRow.value = null; }, 1500);
+  }
+  /** The row that takes the place of one that goes away: the next, the one before, or what they are all in. */
+  private beside(r: Ref): Ref | null {
+    const nb = this.tree.value.find((n) => isInside(r, n.ref)), all = depthOf(r) === 1 ? this.tree.value : depthOf(r) === 2 ? nb?.sections : nb?.sections.find((s) => isInside(r, s.ref))?.pages;
+    const i = all?.findIndex((x) => x.ref === r) ?? -1;
+    return all?.[i + 1]?.ref ?? all?.[i - 1]?.ref ?? (parentOf(r) || null);
+  }
+
+  /** Move to the trash, with a way back. Whole notebooks and sections ask first. `inList`: the keyboard stays in the lists. */
+  async remove(r: Ref, inList = false) {
     const kind = (['notebook', 'section', 'page'] as const)[depthOf(r) - 1];
     if (kind !== 'page') {
       const pages = this.tree.value.flatMap((n) => n.sections).filter((s) => isInside(s.ref, r)).reduce((n, s) => n + s.pages.length, 0);
@@ -445,19 +459,38 @@ export class App {
       if (!(await this.ask({ title: `Move “${this.titleOf(r)}” to the trash?`, text: `${what} You can put it back from the trash.`, yes: 'Move to trash', danger: true }))) return;
     }
     await this.flushInside(r);
-    const title = this.titleOf(r);
+    const title = this.titleOf(r), next = inList ? this.beside(r) : null, seen = { section: this.section.value, drawer: this.drawer.value };
     const item = await this.change(() => this.storage.trash(r), () => ({ kind: 'trashed', ref: r }));
     if (!item) return;
+    this.focusRow(next);
     for (const t of this.tabs.value.filter((x) => isInside(x.session.ref, r))) {
       t.session.dispose();
       this.dropTab(t.key);
     }
+    // Another page may have come to the front. Someone who is tidying up the list stays where they are.
+    if (inList) batch(() => { if (seen.section) this.showSection(seen.section); this.drawer.value = seen.drawer; });
     this.settle();
-    this.tell(`“${title}” is in the trash.`, { action: { label: 'Undo', run: () => void this.restore(item.id) } });
+    this.thrown.push(item.id);
+    this.justThrown = true;
+    this.tell(`“${title}” is in the trash.`, { about: item.id, action: { label: 'Undo', run: () => void this.restore(item.id) } });
   }
-  async restore(id: string) {
-    const r = await this.change(() => this.storage.trashRestore(id));
+  /** What went to the trash since the app started, the last one at the end. */
+  private thrown: string[] = [];
+  /** Nothing was typed or clicked since: Ctrl+Z means the thing that was just deleted, wherever the keyboard is. */
+  justThrown = false;
+  /** Put back what was deleted last. False when there is nothing. */
+  async undoRemove(inList = false): Promise<boolean> {
+    this.justThrown = false;
+    const there = new Set((await this.storage.trashList().catch(() => [])).map((x) => x.id));
+    for (let id = this.thrown.pop(); id; id = this.thrown.pop()) if (there.has(id)) { await this.restore(id, inList); return true; }
+    return false;
+  }
+  async restore(id: string, inList = false) {
+    this.thrown = this.thrown.filter((x) => x !== id);
+    const toast = this.toasts.value.find((t) => t.about === id), r = await this.change(() => this.storage.trashRestore(id));
+    if (toast) this.hush(toast.id);
     if (!r) return;
+    if (inList) this.focusRow(r);
     if (depthOf(r) === 3) await this.openPage(r, { newTab: true });
     else this.showSection(depthOf(r) === 2 ? r : (this.tree.value.find((n) => n.ref === r)?.sections[0]?.ref ?? null));
   }
@@ -465,6 +498,9 @@ export class App {
   private followAll(from: Ref, to: Ref) {
     if (from === to) return;
     this.onMoved.forEach((f) => f(from, to));
+    // The row that has the keyboard, or is about to, keeps it under its new name.
+    const row = this.wantRow.value ?? (globalThis.document?.activeElement as HTMLElement | null)?.dataset?.ref;
+    if (row && follow(row, from, to) !== row) this.focusRow(follow(row, from, to));
     batch(() => {
       for (const t of this.tabs.value) t.session.ref = follow(t.session.ref, from, to);
       if (this.section.value) this.section.value = follow(this.section.value, from, to);

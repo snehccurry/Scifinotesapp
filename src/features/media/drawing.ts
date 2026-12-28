@@ -4,7 +4,7 @@
 import { signal } from '@preact/signals';
 import { editorOf } from '../../app/PageView';
 import type { App } from '../../core/app';
-import { cleanName, follow } from '../../core/names';
+import { cleanName, follow, MOST_NAME } from '../../core/names';
 import { isRich } from '../../editor/rich/rich';
 import type { Embed } from '../../format/embed';
 import { StoreError, type Ref, type Storage } from '../../storage/types';
@@ -51,6 +51,8 @@ export interface DrawingKind<T> {
   isEmpty(d: T): boolean;
   read(text: string): { drawing: T; odd: number; newer: boolean };
   write(d: T): string;
+  /** There is nothing to see in it. The same as empty, unless it can also have things that do not show. */
+  unseen?(d: T): boolean;
   /** Making the picture costs little, so it is saved every time together with the drawing. */
   eager?: boolean;
 }
@@ -104,8 +106,8 @@ export abstract class PageDrawing<T> {
   protected width(_picture: Uint8Array): Record<string, unknown> { return {}; }
   /** What stays of the block when the drawing goes: null when nothing does. */
   protected without(_e: Embed): Partial<Embed> | null { return null; }
-  /** A picture for one that could not be made. */
-  protected abstract blank(): Uint8Array;
+  /** A picture for a drawing with nothing to see in it, or for one that could not be made. */
+  protected abstract blank(empty: boolean): Uint8Array;
 
   /** Change the blocks that show this drawing on an open page. One undo step in the page. True when there was one. */
   protected async blocks(shows: (e: Embed) => boolean, change: (e: Embed) => Partial<Embed> | null): Promise<boolean> {
@@ -130,10 +132,13 @@ export abstract class PageDrawing<T> {
     this.odd = r.odd;
     if (r.newer) { this.readOnly = true; this.why.value = 'It was made with a newer version of this app, so it is only shown here.'; }
     this.state.value = 'saved';
-    // When its picture is missing, closing makes a new one, also without a change.
-    this.pictured = this.src && (await this.app.storage.files(this.page)).some((f) => f.name === this.src) ? r.drawing : null;
+    // When its picture is missing or could not be made, closing makes a new one, also without a change.
+    const seen = this.src && (await this.app.storage.files(this.page)).find((f) => f.name === this.src);
+    this.pictured = seen && seen.size > this.blank(false).length ? r.drawing : null;
     return (this.scene = this.now = r.drawing);
   }
+  /** Its file on the page, once there is one. */
+  get saved(): string | null { return this.file; }
   /** As it is on the screen, saved or not. */
   get latest(): T { return this.now; }
   /** Is there anything that is not on the disk? */
@@ -195,7 +200,7 @@ export abstract class PageDrawing<T> {
     if (there !== null && there !== this.disk && there !== text) {
       const base = await this.freeName(`${this.name.value} – my changes`), was = this.file;
       this.file = (await store.writeFile(this.page, base + this.kind.file, text, false)).name;
-      this.src = base + this.kind.picture;
+      this.src = this.pictureName();
       this.disk = text;
       this.pictured = null;
       const blob = await this.picture();
@@ -209,11 +214,12 @@ export abstract class PageDrawing<T> {
   }
   private async image(s: T, first: boolean): Promise<boolean> {
     try {
-      const blob = await this.picture();
-      if (!blob && !first) return true;
-      const name = this.src ?? this.file!.slice(0, -this.kind.file.length) + this.kind.picture, bytes = blob ? new Uint8Array(await blob.arrayBuffer()) : this.blank();
+      // A drawing that was emptied must not go on showing what it was.
+      const blob = await this.picture(), empty = !blob && (this.kind.unseen ?? this.kind.isEmpty)(s);
+      if (!blob && !empty && !first) return true;
+      const name = this.src ?? this.pictureName(), bytes = blob ? new Uint8Array(await blob.arrayBuffer()) : this.blank(empty);
       this.src = (await this.app.storage.writeFile(this.page, name, bytes, true)).name;
-      this.pictured = s;
+      this.pictured = blob || empty ? s : null;
       refresh(this.src);
       if (first) await this.putDown(bytes);
       return true;
@@ -224,9 +230,15 @@ export abstract class PageDrawing<T> {
     }
   }
 
+  /** Its picture has the drawing's name, so the two are always found together. */
+  private pictureName() { return this.file!.slice(0, -this.kind.file.length) + this.kind.picture; }
+  /** A name both files can have. Never longer than names may be: a longer one is cut, and could become another drawing's. */
   private async freeName(want: string): Promise<string> {
-    const k = this.kind, base = cleanName(want).slice(0, 100) || k.called, there = new Set((await this.app.storage.files(this.page)).map((f) => f.name.toLowerCase()));
-    for (let i = 1; ; i++) { const n = i === 1 ? base : `${base} ${i}`; if (!there.has((n + k.file).toLowerCase()) && !there.has((n + k.picture).toLowerCase())) return n; }
+    const k = this.kind, base = [...(cleanName(want) || k.called)], there = new Set((await this.app.storage.files(this.page)).map((f) => f.name.toLowerCase()));
+    for (let i = 1; ; i++) {
+      const tail = i === 1 ? '' : ` ${i}`, n = base.slice(0, MOST_NAME - tail.length).join('').trimEnd() + tail;
+      if (!there.has((n + k.file).toLowerCase()) && !there.has((n + k.picture).toLowerCase())) return n;
+    }
   }
   /** The page is gone. The drawing gets a page of its own. */
   private async elsewhere(): Promise<boolean> {

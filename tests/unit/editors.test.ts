@@ -4,7 +4,7 @@ import { MemoryStorage } from '../../src/storage/memory';
 import type { PageMeta } from '../../src/storage/types';
 import { plainEditor } from '../../src/editor/plain/plain';
 import { richEditor, type RichEditor } from '../../src/editor/rich/rich';
-import { tableDo } from '../../src/editor/rich/table';
+import { newTable, tableDo } from '../../src/editor/rich/table';
 import { toggleTask, toggleTaskList } from '../../src/editor/rich/list';
 import { readdress } from '../../src/editor/rich/links';
 import { moveBlock } from '../../src/editor/rich/moves';
@@ -27,6 +27,19 @@ const at = (e: RichEditor, words: string) => {
   let pos = -1;
   e.editor.state.doc.descendants((n, p) => { if (n.isText && n.text!.includes(words) && pos < 0) pos = p + n.text!.indexOf(words) + words.length; });
   e.editor.commands.setTextSelection(pos);
+};
+const press = (e: RichEditor, keys: string) => {
+  const p = keys.split('-'), { view } = e.editor, ev = new KeyboardEvent('keydown', { key: p.at(-1), ctrlKey: p.includes('Mod'), shiftKey: p.includes('Shift') });
+  view.someProp('handleKeyDown', (f) => f(view, ev));
+};
+/** Type like a person: every letter on its own. ⏎ is Enter, ⌫ Backspace, ⇥ Tab and ⇤ Shift+Tab. */
+const write = (e: RichEditor, text: string) => {
+  const keys: Record<string, string> = { '⏎': 'Enter', '⌫': 'Backspace', '⇥': 'Tab', '⇤': 'Shift-Tab' };
+  for (const c of text) {
+    if (keys[c]) { press(e, keys[c]); continue; }
+    const { view } = e.editor, { from, to } = view.state.selection, plain = () => view.state.tr.insertText(c, from, to);
+    if (!view.someProp('handleTextInput', (f) => f(view, from, to, c, plain))) view.dispatch(plain());
+  }
 };
 beforeEach(() => { pages = [two]; edits = 0; });
 afterEach(() => { eds.forEach((e) => e.destroy()); eds = []; });
@@ -97,6 +110,72 @@ describe('pages', () => {
     expect(e.text()).toBe('See [Second](../Second/page.md#p=k2)\n');
     expect(edits).toBe(0);
   });
+  it('Enter keeps the indent and goes one level deeper after a colon, Tab and Backspace go by fours', () => {
+    const e = rich('');
+    write(e, 'for x in y:⏎if x:⏎print⏎⌫⌫done');
+    expect(e.text()).toBe('for x in y:\n\n\u00a0\u00a0\u00a0\u00a0if x:\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0print\n\ndone\n');
+    write(e, '⏎⇥in⏎⇤out');
+    expect(e.text().split('\n\n').slice(-2)).toEqual(['\u00a0\u00a0\u00a0\u00a0in', 'out\n']);
+    // An empty line keeps nothing of the indent, and the next line has it again.
+    write(e, ':⏎⏎x');
+    expect(e.editor.state.doc.lastChild!.textContent).toBe('    x');
+    expect(e.editor.state.doc.child(e.editor.state.doc.childCount - 2).content.size).toBe(0);
+    // In the middle of a line, the words after the cursor go along.
+    const f = rich('\u00a0\u00a0\u00a0\u00a0one   two\n');
+    at(f, 'one ');
+    write(f, '⏎');
+    expect(f.text()).toBe('\u00a0\u00a0\u00a0\u00a0one\n\n\u00a0\u00a0\u00a0\u00a0two\n');
+  });
+  it('an indented line can still become a list, a heading or a block', () => {
+    for (const [signs, md] of [['- milk', '- milk'], ['1. first', '1. first'], ['## Part', '## Part'], ['> said', '> said'], ['[ ] do', '- [ ] do'], ['``` x', '```\nx\n```']]) {
+      const e = rich('');
+      write(e, `Notes:⏎${signs}`);
+      expect(e.text(), signs).toBe(`Notes:\n\n${md}\n`);
+    }
+    const e = rich('');
+    write(e, 'Notes:⏎');
+    e.insertBlocks([newTable(e.editor.schema, 2, 1)]);
+    expect(e.editor.state.doc.child(1).type.name, 'in place of the empty line').toBe('table');
+  });
+  it('Tab moves every selected line and never writes over them', () => {
+    const e = rich('one\n\ntwo\\\nthree\n\nfour\n');
+    e.editor.commands.setTextSelection({ from: 2, to: e.editor.state.doc.content.size - 6 });
+    write(e, '⇥⇥⇤');
+    expect(e.text()).toBe('    one\n\n    two\\\n    three\n\nfour\n'.replace(/ {4}/g, '\u00a0\u00a0\u00a0\u00a0'));
+  });
+  it('sums keep their signs, and signs round words are a style', () => {
+    const line = (t: string) => { const e = rich(''); write(e, t); return e; };
+    for (const t of ['T = 2 * pi * sqrt(L / g)', '5 * 3 * 2 = 30', 'area = w * h * 2', '2 ** 8 and 3 ** 2', 'a * b * ', 'f(*args, **kwargs)', 'a*b*c', '_ x _ y', '1 ~~ 2 ~~ 3', '*.ts and *.js']) {
+      const e = line(t);
+      expect(e.editor.state.doc.textContent, t).toBe(t);
+      e.editor.state.doc.descendants((n) => { expect(n.marks, t).toHaveLength(0); });
+      const again = rich(e.text());
+      expect(again.editor.state.doc.textContent, `${t} again`).toBe(t.trimEnd());
+    }
+    expect(line('so *very* **big** and (_new_) ~~old~~.').text()).toBe('so *very* **big** and (*new*) ~~old~~.\n');
+    const cell = rich('| a |\n| - |\n| x |\n');
+    at(cell, 'x');
+    write(cell, ' = 2 * r * 3');
+    expect(cell.text()).toContain('x = 2 \\* r \\* 3');
+    const pasted = rich('');
+    pasted.editor.view.pasteText('T = 2 * pi * r, so *good*');
+    expect(pasted.text()).toBe('T = 2 \\* pi \\* r, so *good*\n');
+    // The first undo gives the signs back.
+    const e = line('see *this*');
+    press(e, 'Mod-z');
+    expect(e.editor.state.doc.textContent).toBe('see *this*');
+  });
+  it('Ctrl+Enter goes on below a table', () => {
+    const e = rich('| a |\n| - |\n| x |\n\nafter\n');
+    at(e, 'x');
+    press(e, 'Mod-Enter');
+    write(e, 'out');
+    expect(e.text()).toBe('| a   |\n| --- |\n| x   |\n\nout\n\nafter\n');
+    at(e, 'x');
+    press(e, 'Mod-Enter');
+    write(e, 'more');
+    expect(e.text()).toBe('| a   |\n| --- |\n| x   |\n\nmore\n\nout\n\nafter\n');
+  });
   it('a title in double brackets becomes a link once there is such a page', () => {
     const e = rich('');
     e.insert('[[Later]]');
@@ -111,6 +190,13 @@ describe('pages', () => {
     expect(view.someProp('handleTextInput', (f) => f(view, end, end, ')', () => view.state.tr.insertText(')')))).toBe(true);
     view.dispatch(view.state.tr.insertText(' now'));
     expect(e.text()).toBe('see [site](https://example.org/a) now\n');
+  });
+  it('pasted powers and formulas keep their meaning', () => {
+    const pasted = (html: string) => { const e = rich(''); e.editor.view.pasteHTML(html); return e.editor.state.doc.textContent; };
+    expect(pasted('<p>x<sup>2</sup> and H<sub>2</sub>O, 10<sup>-3</sup> m, x<sup>n+1</sup></p>')).toBe('x² and H₂O, 10⁻³ m, xⁿ⁺¹');
+    expect(pasted('<p>e<sup>ax</sup>, y<sup>k</sup>, v<sub>max</sub>, a<sub>i,j</sub></p>')).toBe('e^(ax), y^k, v_max, a_(i,j)');
+    expect(pasted('<p>x<span style="vertical-align: super; font-size: 60%">2</span> on the 3<sup>rd</sup> day<sup>[4]</sup><sup><a href="https://a.b">5</a></sup></p>')).toBe('x² on the 3rd day[4]5');
+    expect(pasted('<p>so<sup><img src=x onerror="bad()"></sup> it<sup></sup> is</p>')).toBe('so it is');
   });
   it('pasted web pages leave everything behind but their words', () => {
     const e = rich('');
@@ -164,6 +250,7 @@ describe('what opens while typing', () => {
     expect(trigger('x [[Wave e', 'plain')).toEqual({ mark: '[[', typed: 'Wave e', back: 8 });
     expect(trigger('(#exam/20', 'plain')).toEqual({ mark: '#', typed: 'exam/20', back: 8 });
     expect(trigger('/3d', 'rich')).toEqual({ mark: '/', typed: '3d', back: 3 });
+    for (const t of ['to-do', 'todo', 'to do', 'co-ordinates']) expect(trigger(`/${t}`, 'rich')).toEqual({ mark: '/', typed: t, back: t.length + 1 });
     for (const t of ['and/or', '5 / 2', '1 /2', '1 /250', 'a#b', '#1', '# ', '[x', 'a]] [b', 'https://a']) expect(trigger(t, 'rich')).toBeNull();
     expect(trigger('/', 'plain')).toBeNull();
   });

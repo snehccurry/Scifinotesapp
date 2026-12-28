@@ -1,4 +1,4 @@
-// Moving blocks, and what Tab does outside lists, tables and code.
+// Moving blocks.
 import { Extension } from '@tiptap/core';
 import { Fragment } from '@tiptap/pm/model';
 import { NodeSelection, TextSelection, type Command } from '@tiptap/pm/state';
@@ -33,26 +33,11 @@ export const moveBlock = (by: 1 | -1): Command => (state, dispatch) => {
   return true;
 };
 
-const STOP = 4;
-/** In a paragraph Tab goes to the next stop of four, as in a plain page. It never leaves the page. */
-const indent = (by: 1 | -1): Command => (state, dispatch) => {
-  const { $from, from, to } = state.selection;
-  if (!$from.parent.isTextblock || $from.parent.type.name === 'codeBlock') return true;
-  const line = $from.parent.textBetween(0, $from.parentOffset, null, (n) => (n.type.name === 'hardBreak' ? '\n' : 'x'));
-  const col = line.length - line.lastIndexOf('\n') - 1;
-  if (by > 0) dispatch?.(state.tr.insertText(' '.repeat(STOP - (col % STOP)), from, to).scrollIntoView());
-  else {
-    const start = from - col, lead = /^ {1,4}/.exec(state.doc.textBetween(start, $from.end(), '\n', '\n'))?.[0].length ?? 0;
-    if (lead) dispatch?.(state.tr.delete(start, start + lead));
-  }
-  return true;
-};
-
 export const Moves = Extension.create({
   name: 'moves',
   priority: 10, // after lists, tables and code had their turn
   addKeyboardShortcuts() {
     const with_ = (c: Command) => () => c(this.editor.state, this.editor.view.dispatch);
-    return { 'Alt-ArrowUp': with_(moveBlock(-1)), 'Alt-ArrowDown': with_(moveBlock(1)), Tab: with_(indent(1)), 'Shift-Tab': with_(indent(-1)) };
+    return { 'Alt-ArrowUp': with_(moveBlock(-1)), 'Alt-ArrowDown': with_(moveBlock(1)) };
   },
 });

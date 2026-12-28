@@ -5,6 +5,7 @@ import { AppGuard, Broken, report } from './app/Guard';
 import { registerParts } from './app/parts';
 import { Shell } from './app/Shell';
 import { movePlaces } from './app/places';
+import { listenForUndo } from './app/undo';
 import { slots } from './app/slots';
 import { App } from './core/app';
 import { registerAppCommands } from './core/app-commands';
@@ -50,8 +51,11 @@ async function boot() {
   await app.start();
   render(<AppGuard app={app}><Shell app={app} /></AppGuard>, root);
 
+  listenForUndo(app);
   addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]') && !['ctrl+k', 'ctrl+p'].includes(pressed(e))) return;
+    // F2 on a row of the lists is for that row, which may not be the page that is open.
+    if (e.key === 'F2' && (e.target as Element).closest?.('[data-row]')) return;
     // Over a studio only the window itself listens, and a video that plays on behind it.
     const whole = app.panel.value !== null && slots.whole.has(app.panel.value);
     handleKey(e, whole ? (c) => c.group === 'Look' || c.id === 'media.play' : undefined);

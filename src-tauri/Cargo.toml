@@ -3,7 +3,7 @@ members = ["store"]
 
 [package]
 name = "scifi-notes"
-version = "2.0.0"
+version = "3.0.0"
 edition = "2021"
 license = "MIT"
 description = "A see-through notebook that floats over whatever you're watching."

@@ -83,7 +83,7 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
       title.current?.focus();
       title.current?.select();
       app.wantTitle.value = null;
-    } else if (seen && document.activeElement === document.body) editor.current?.focus();
+    } else if (seen && document.activeElement === document.body && !app.wantRow.value) editor.current?.focus();
   }, [here, want, seen]);
 
   const shown = session.title.value;

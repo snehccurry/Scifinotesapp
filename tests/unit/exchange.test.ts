@@ -6,7 +6,7 @@ import { fill } from '../../src/dev/sample';
 import { exportTo } from '../../src/features/exchange/export';
 import { importPlan } from '../../src/features/exchange/import';
 import { addresses, decode, planImport, resolve, type Incoming } from '../../src/features/exchange/plan';
-import { renderPage } from '../../src/features/exchange/render';
+import { renderPage, SHEET } from '../../src/features/exchange/render';
 import { MemoryStorage } from '../../src/storage/memory';
 
 const PNG = new Uint8Array([137, 80, 78, 71]);
@@ -95,6 +95,11 @@ describe('taking notes out', () => {
     expect(e.querySelector('h1')!.textContent).toBe('A <b>title</b>');
     expect(e.textContent).toContain('<script>alert(1)</script>');
     expect(draw('<b>x</b>\n  y', 'plain').querySelector('pre')!.textContent).toBe('<b>x</b>\n  y');
+  });
+  it('keeps the indent of a line', () => {
+    const a = draw('for x in y:\n\n\u00a0\u00a0\u00a0\u00a0print(x)\n');
+    expect([...a.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['for x in y:', '    print(x)']);
+    expect(SHEET).toMatch(/\.doc p\{white-space:pre-wrap\}/);
   });
   it('keeps headings, lists, boxes, tables, pictures and links', () => {
     const e = draw('---\nx: 1\n---\n## H\n\n3. three\n   - [x] done\n   - [ ] open\n\n| a | b |\n| :-: | -: |\n| 1 | **2** |\n\n![Cap](files/p%20q.png)<!--scifi {"width":40}-->\n\n[See](files/v.mp4)<!--scifi {"type":"video"}-->\n\n[Two](../Two/page.md) [gone](../Gone/page.md) [web](https://example.org) [[Two]]\n');

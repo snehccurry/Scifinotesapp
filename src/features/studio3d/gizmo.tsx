@@ -155,7 +155,7 @@ export function selectionMenu(s: Studio): MenuItem[] {
     'line',
     ...LOOKS.map((l) => ({ label: LOOK_NAMES[l], checked: one ? (one.look ?? 'matte') === l && one.kind !== 'group' : undefined, run: () => s.look(l) })),
     'line',
-    { label: 'Look at it', icon: 'search', keys: 'F', run: () => s.seeAll(true) },
+    { label: 'Look at it', icon: 'search', keys: 'Shift+F', run: () => s.seeAll(true) },
     { label: locked ? 'Unlock' : 'Lock', icon: locked ? 'open' : 'lock', run: () => s.flag('locked', !locked) },
     { label: 'Hide', icon: 'hidden', keys: 'H', run: () => s.flag('hidden', true) },
     'line',

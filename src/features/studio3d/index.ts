@@ -30,7 +30,7 @@ export function studio3d(app: App) {
     ...KEYS.map((k) => ({ id: `3d.keys.${k.id}`, title: k.title, group: '3D' as const, keys: k.keys, scope: PANEL, shown: true, run() {} })),
   );
   barFor.set('scene', (s) => ({ name: '3D drawing', open: { icon: 'rename', label: 'Open the drawing  (Space)', run: () => openBlock(s) }, caption: 'Name' }));
-  drawn.push({ type: 'scene', name: '3D drawing', file: DRAWING, picture: PICTURE, needs: (page, file) => carryModels.named(app, page, file, modelsNamed) });
+  drawn.push({ type: 'scene', name: '3D drawing', file: DRAWING, picture: PICTURE, needs: (page, file) => carryModels.named(app, page, file, modelsNamed), look: async (a, page, text) => (await import('./look')).look(a, page, text) });
   // A drawing on another page brings the model files it names.
   carriers.push({
     more: async (page, names) => (await Promise.all(names.filter((n) => n.toLowerCase().endsWith(DRAWING)).map((n) => carryModels.named(app, page, n, modelsNamed)))).flat(),

@@ -17,6 +17,7 @@ export interface Source extends DrawingSource<Ink> {
   over?: { src: string; w: number; h: number; nth: number };
 }
 
+export const lookOf = (d: Ink, name?: string) => new Blob([svgOf(d, name)], { type: 'image/svg+xml' });
 const KIND: DrawingKind<Ink> = {
   type: 'ink', file: DRAWING, picture: PICTURE, called: 'Ink drawing', empty: EMPTY, eager: true,
   isEmpty: (d) => !d.strokes.length,
@@ -26,7 +27,7 @@ const KIND: DrawingKind<Ink> = {
 export class InkFile extends PageDrawing<Ink> {
   constructor(app: App, private at: Source) {
     super(app, at, KIND);
-    this.picture = async () => new Blob([svgOf(this.latest, this.name.value)], { type: 'image/svg+xml' });
+    this.picture = async () => lookOf(this.latest, this.name.value);
   }
   private get over() { return this.at.over; }
   protected shows(e: Embed, file: string) { return this.over && e.type === 'image' ? e.data.ink === file : super.shows(e, file); }

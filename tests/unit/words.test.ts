@@ -1,3 +1,4 @@
+import { firstWords } from '../../src/core/peek';
 import { describe, expect, it } from 'vitest';
 import shared from '../shared/words.json';
 import { findAll, finder } from '../../src/core/find';
@@ -70,4 +71,18 @@ describe('finding', () => {
     expect(all('Wave waves', 'wave', { wholeWords: true })).toEqual(['Wave']);
     expect(all('Größe GRÖßE größer', 'größe', { wholeWords: true })).toEqual(['Größe', 'GRÖßE']);
   });
+});
+
+describe('the line about a page in the list', () => {
+  it.each([
+    ['| Item | Price |\n| --- | ---: |\n| Rent | 500 |\n|  | a \\| b |\n', 'Item, Price · Rent, 500 · a | b'],
+    ['- [ ] Milk\n- [x] **Bread**\n- [ ] Eggs\n', 'Milk · Bread · Eggs'],
+    ['---\n\nAfter a line\n\n* * *\n', 'After a line'],
+    ['# Title\n\n```python\nx = 2 * pi * r\n| not | a table |\n---\n```\n', 'Title · x = 2 * pi * r · | not | a table | · ---'],
+    ['T = 2 \\* pi \\* r and *good*\n', 'T = 2 * pi * r and good'],
+    ['— 28 Dec 2026, 10:30 —\n\nWaves:\n\n> quoted\n\n1. one\n', 'Waves · quoted · one'],
+    ['![A swing](files/a.png)<!--scifi {"width":60}-->\n\n[Next](../Next/page.md#p=a)\n', 'A swing · Next'],
+    ['\u00a0\u00a0\u00a0\u00a0in\n', 'in'],
+  ])('%j', (md, words) => expect(firstWords(md, false)).toBe(words));
+  it('a plain page is shown as it is', () => expect(firstWords('— 28 Dec 2026, 10:30 —\nF = m * a\n    # note', true)).toBe('F = m * a · # note'));
 });

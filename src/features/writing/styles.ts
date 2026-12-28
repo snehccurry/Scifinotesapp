@@ -17,7 +17,7 @@ export const BLOCKS: Style[] = [
   heading(1), heading(2), heading(3),
   { id: 'bullets', title: 'Bullet list', words: 'points unordered', icon: 'bullets', keys: 'Ctrl+Shift+8', on: ({ editor }) => editor.isActive('bulletList') && !editor.isActive('listItem', { checked: true }) && !editor.isActive('listItem', { checked: false }), run: ({ editor }) => void editor.chain().toggleBulletList().run() },
   { id: 'numbers', title: 'Numbered list', words: 'ordered steps 1 2 3', icon: 'numbers', keys: 'Ctrl+Shift+7', on: ({ editor }) => editor.isActive('orderedList'), run: ({ editor }) => void editor.chain().toggleOrderedList().run() },
-  { id: 'tasks', title: 'To-do list', words: 'task checklist checkbox tick', icon: 'tasks', keys: 'Ctrl+Shift+9', on: ({ editor }) => editor.isActive('listItem', { checked: true }) || editor.isActive('listItem', { checked: false }), run: ({ editor }) => void toggleTaskList(editor) },
+  { id: 'tasks', title: 'To-do list', words: 'todo task checklist checkbox tick', icon: 'tasks', keys: 'Ctrl+Shift+9', on: ({ editor }) => editor.isActive('listItem', { checked: true }) || editor.isActive('listItem', { checked: false }), run: ({ editor }) => void toggleTaskList(editor) },
   { id: 'quote', title: 'Quote', words: 'citation block', icon: 'quote', on: ({ editor }) => editor.isActive('blockquote'), run: ({ editor }) => void editor.chain().toggleBlockquote().run() },
   { id: 'code', title: 'Code', words: 'program python javascript monospace', icon: 'code', on: ({ editor }) => editor.isActive('codeBlock'), run: ({ editor }) => void editor.chain().toggleCodeBlock().run() },
 ];

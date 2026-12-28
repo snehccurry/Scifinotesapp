@@ -37,7 +37,12 @@ describe('Markdown', () => {
     '> <div>\n> hi\n> </div>\n',
     '- one\n\n  <!-- note -->\n',
     'a\\\n\\# b\\\n\\- c\\\n1\\. d\n',
-    '&#32;   four spaces first, \\<b> \\&amp; AT&T a < b\n',
+    '\u00a0\u00a0\u00a0\u00a0four spaces first, \\<b> \\&amp; AT&T a < b\n',
+    'for x in y:\n\n\u00a0\u00a0\u00a0\u00a0print(x)\\\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0# not a heading\n\n\u00a0\u00a0\u00a0\u00a0\n\nend\n',
+    '- [ ] \u00a0\u00a0in\n- \u00a0\u00a0\u00a0\u00a0**deep**\n',
+    '&#160;a space of its own\n',
+    'Look at ![the sea](https://a.example/b.png "called \\"Blue\\"") and ![x](<a (b.png> \'y\') here\n',
+    'see ![one][1] here\n\n[1]: https://a.example/b.png\n',
     '![Pendulum](files/pendulum.png)<!--scifi {"width":60,"align":"center"}-->\n\nafter\n',
     '[Lecture 4](files/lecture%204.mp4)<!--scifi {"type":"video","start":12.5}-->\n',
     '![Spring](files/Spring.scene.png)<!--scifi {"type":"scene","file":"Spring.scene.json"}-->\n',
@@ -51,6 +56,23 @@ describe('Markdown', () => {
     ['a comment', '<!-- note to self -->\n\nafter\n'],
   ])('keeps %s exactly as written', (_what, md) => expect(again(md)).toBe(md));
 
+  it('an indent is ordinary spaces in the page, however it was written', () => {
+    const words = (md: string) => { const d = codec.parse(md); return d.textBetween(0, d.content.size, '|', (n) => (n.type.name === 'hardBreak' ? '/' : '')); };
+    expect(words('a:\n\n\u00a0\u00a0\u00a0\u00a0b\\\n\u00a0\u00a0c \u00a0d')).toBe('a:|    b/  c \u00a0d');
+    expect(words('&#32;   as before')).toBe('    as before');
+    expect(words('&#160; kept')).toBe('\u00a0 kept');
+    expect(again('&#32;   as before\n')).toBe('\u00a0\u00a0\u00a0\u00a0as before\n');
+  });
+
+  it('nothing is lost from lists inside lists, however deep', () => {
+    for (const deep of [49, 50, 56, 120, 230]) {
+      const md = Array.from({ length: deep }, (_, i) => `${'  '.repeat(i)}- level ${i + 1}`).join('\n') + '\n\nImportant last line\n', once = again(md);
+      for (const w of ['level 1\n', `level ${deep}\n`, 'Important last line']) expect(once).toContain(w);
+      expect(once.match(/level/g)).toHaveLength(deep);
+      expect(again(once)).toBe(once);
+    }
+  });
+
   it('settles after one save', () => {
     for (const md of ['a\nb\n\n\n\nc', '* x\n* y', 'Title\n=====\n\ntext', '1) a\n2) b', '+ [ ] task\n+ [x] done', '**bold **text', 'a  \nb', '    code\n', '\t- odd\n', '<br>\n<br>\nx']) {
       const once = again(md);
@@ -63,7 +85,7 @@ describe('Markdown', () => {
     let seed = 7;
     const rnd = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
     const pick = <T,>(l: T[]) => l[rnd(l.length)];
-    const bits = ['a', 'b c', ' ', '  ', '    ', '*', '**', '_', '__x__', '`', '``', '~~', '#', '# ', '## x', '- ', '-', '---', '===', '+', '+ ', '1. ', '1.', '2) ', '3)', '> ', '>', '|', '| a |', '| - |', '\\', '\\*', '[', ']', '[x](y)', '[ ] ', '[x] ', '![i](j)', '[[', ']]', '[[T]]', '<', '<b>', '</b>', '<!--', '-->', '<br>', '&', '&amp;', '&#32;', 'https://a.b/_c_', 'a_b_c', '~', '```', '~~~', '\t', 'é', '😀', '.', '!', '(', ')', '"', '[1]: x', ':', '{', '$', '^', 'word'];
+    const bits = ['a', 'b c', ' ', '  ', '    ', '*', '**', '_', '__x__', '`', '``', '~~', '#', '# ', '## x', '- ', '-', '---', '===', '+', '+ ', '1. ', '1.', '2) ', '3)', '> ', '>', '|', '| a |', '| - |', '\\', '\\*', '[', ']', '[x](y)', '[ ] ', '[x] ', '![i](j)', '\u00a0', '\u00a0\u00a0 ', '[[', ']]', '[[T]]', '<', '<b>', '</b>', '<!--', '-->', '<br>', '&', '&amp;', '&#32;', 'https://a.b/_c_', 'a_b_c', '~', '```', '~~~', '\t', 'é', '😀', '.', '!', '(', ')', '"', '[1]: x', ':', '{', '$', '^', 'word'];
     const n = schema.nodes, m = schema.marks;
     const words = () => Array.from({ length: 1 + rnd(4) }, () => pick(bits)).join('');
     const marks = (): Mark[] => { const l = [m.bold.create(), m.italic.create(), m.strike.create(), m.link.create({ href: '../a%20b.txt' })].filter(() => rnd(6) === 0); return rnd(9) === 0 ? [m.code.create()] : l; };
@@ -119,6 +141,8 @@ describe('embeds', () => {
     expect(readEmbed(line)).toEqual(e);
   });
   it('refuses anything outside the page', () => {
-    for (const l of ['![x](files/..%2Fpage.md)', '![x](https://a.b/c.png)', '![x](files/a%5Cb.png)', '![x](../files/a.png)', '![x](files/a.png)<!--scifi [1]-->', '![x](files/%zz.png)']) expect(readEmbed(l)).toBeNull();
+    // As other programs write a name with spaces.
+    expect(readEmbed('![Sea](<files/the sea (1).png>)<!--scifi {"width":60}-->')).toEqual({ type: 'image', src: 'the sea (1).png', alt: 'Sea', data: { width: 60 } });
+    for (const l of ['![x](<files/../page.md>)', '![x](<files/a\\b.png>)', '![x](<../files/a.png>)', '![x](files/..%2Fpage.md)', '![x](https://a.b/c.png)', '![x](files/a%5Cb.png)', '![x](../files/a.png)', '![x](files/a.png)<!--scifi [1]-->', '![x](files/%zz.png)']) expect(readEmbed(l)).toBeNull();
   });
 });

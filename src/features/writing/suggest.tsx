@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import { Float } from '../../app/Float';
 import { Icon, type IconName } from '../../app/Icon';
-import { insertInto, matching } from '../../app/insert';
+import { insertGroups, insertInto, matching, type InsertItem } from '../../app/insert';
 import { best } from '../../app/Picker';
 import type { App } from '../../core/app';
 import { pagesOf } from '../../core/links';
@@ -13,7 +13,7 @@ import type { TagCount } from '../../storage/types';
 import { makePage, putLink } from './link';
 
 type Mark = '/' | '[[' | '#';
-interface Row { key: string; icon: IconName; title: string; side?: string; run(): void }
+interface Row { key: string; icon: IconName; title: string; side?: string; /** The first of its group. */ head?: string; run(): void }
 interface Open { ed: PageEditor; mark: Mark; rows: Row[]; at: number }
 const open = signal<Open | null>(null);
 
@@ -23,7 +23,7 @@ export function trigger(before: string, kind: 'plain' | 'rich'): { mark: Mark; t
   if (link) return { mark: '[[', typed: link[1], back: link[0].length };
   const tag = /(?:^|[\s(])#(\p{L}[\p{L}\p{M}\p{N}_/-]*)$/u.exec(before);
   if (tag) return { mark: '#', typed: tag[1], back: tag[1].length + 1 };
-  const slash = kind === 'rich' && /(?:^|\s)\/((?:\d{0,2}\p{L}[\p{L}\p{N} ]{0,20})?)$/u.exec(before);
+  const slash = kind === 'rich' && /(?:^|\s)\/((?:\d{0,2}\p{L}[\p{L}\p{N} -]{0,20})?)$/u.exec(before);
   return slash ? { mark: '/', typed: slash[1], back: slash[1].length + 1 } : null;
 }
 
@@ -41,7 +41,10 @@ export function suggestions(app: App): EditorHooks {
   const rowsFor = (ed: PageEditor, t: NonNullable<ReturnType<typeof trigger>>): Row[] => {
     const tab = app.active.value;
     if (!tab) return [];
-    if (t.mark === '/') return matching(t.typed).slice(0, 12).map((it) => ({ key: it.id, icon: it.icon, title: it.title, side: it.keys, run: () => void insertInto(tab, it, t.back) }));
+    if (t.mark === '/') {
+      const row = (it: InsertItem, head?: string): Row => ({ key: it.id, icon: it.icon, title: it.title, side: it.keys, head, run: () => void insertInto(tab, it, t.back) });
+      return t.typed ? matching(t.typed, ed).map((it) => row(it)) : insertGroups(ed).flatMap((g) => g.items.map((it, i) => row(it, i ? undefined : g.name)));
+    }
     if (t.mark === '#') {
       freshTags(ed);
       const low = t.typed.toLowerCase();
@@ -109,13 +112,14 @@ export function Suggest() {
   return (
     <Float at={() => o.ed.caret()} side="below" class="suggest">
       <div role="listbox" aria-label={NAMES[o.mark]}>
-        <h3>{NAMES[o.mark]}</h3>
-        {o.rows.map((r, i) => (
-          <div key={r.key} class="hit" role="option" aria-selected={i === o.at} ref={(el) => { if (i === o.at) el?.scrollIntoView?.({ block: 'nearest' }); }}
+        {!o.rows[0].head && <h3>{NAMES[o.mark]}</h3>}
+        {o.rows.map((r, i) => (<>
+          {r.head && <h3 key={r.head} role="presentation">{r.head}</h3>}
+          <div key={r.key} class="hit" role="option" aria-selected={i === o.at} ref={(el) => { if (i === o.at) (i ? el : el?.parentElement?.firstElementChild)?.scrollIntoView?.({ block: 'nearest' }); }}
             onPointerDown={(e) => { e.preventDefault(); open.value = null; r.run(); o.ed.focus(); }} onPointerMove={() => { if (i !== o.at) open.value = { ...o, at: i }; }}>
             <Icon name={r.icon} /><span>{r.title}</span>{r.side && (o.mark === '/' ? <kbd>{r.side}</kbd> : <small>{r.side}</small>)}
           </div>
-        ))}
+        </>))}
       </div>
       <p class="for-readers" role="status">{o.at >= 0 ? `${o.rows[o.at].title}, ${o.at + 1} of ${o.rows.length}` : `${o.rows.length} suggestions. Press Tab to use the first.`}</p>
     </Float>

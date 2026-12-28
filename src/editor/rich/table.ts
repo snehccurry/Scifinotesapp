@@ -119,6 +119,17 @@ function toCell(editor: Editor, row: number, col: number) {
   const at = tableStart + map.map[Math.min(row, map.height - 1) * map.width + Math.min(col, map.width - 1)];
   view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(at + 1))).scrollIntoView());
 }
+/** Ctrl+Enter: go on below the table, on the empty line there or on a new one. */
+export function leaveTable(editor: Editor): boolean {
+  const { state, view } = editor, { $head } = state.selection;
+  let d = $head.depth;
+  while (d > 0 && $head.node(d).type.name !== 'table') d--;
+  if (!d) return false;
+  const after = $head.after(d), next = state.doc.nodeAt(after), tr = state.tr;
+  if (!next || next.type.name !== 'paragraph' || next.content.size) tr.insert(after, state.schema.nodes.paragraph.create());
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView());
+  return true;
+}
 /** Whole cells are selected: empty them. All of them: the table goes. */
 function clearCells(editor: Editor): boolean {
   const { selection } = editor.state;

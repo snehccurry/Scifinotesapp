@@ -174,7 +174,7 @@ export const SHEET = `
 .doc h1{font-size:1.9em;font-weight:300;margin-top:0;color:#08667a;border-bottom:1px solid #9fd3de;padding-bottom:.25em}
 .doc h2{font-size:1.4em}.doc h3{font-size:1.18em}.doc h4,.doc h5,.doc h6{font-size:1em}
 .doc p,.doc ul,.doc ol,.doc pre,.doc blockquote,.doc figure,.doc .table{margin:.8em 0}
-.doc li>p,.doc li>div>p{margin:.2em 0}.doc ul,.doc ol{padding-left:1.6em}
+.doc p{white-space:pre-wrap}.doc li>p,.doc li>div>p{margin:.2em 0}.doc ul,.doc ol{padding-left:1.6em}
 .doc .task{list-style:none;display:flex;gap:.5em;margin-left:-1.4em}.doc .task>div{flex:1}.doc .is-done>div{color:#5b6b76}
 .doc a{color:#08667a}.doc hr{border:0;border-top:1px solid #cfd9e0;margin:2em 0}
 .doc blockquote{border-left:3px solid #9fd3de;padding-left:1em;color:#42525e;margin-left:0;margin-right:0}

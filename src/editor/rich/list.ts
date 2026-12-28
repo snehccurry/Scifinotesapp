@@ -54,7 +54,7 @@ export const Item = ListItem.extend({
   },
   addInputRules() {
     return [new InputRule({
-      find: /^\[([ xX]?)\]\s$/,
+      find: /^ *\[([ xX]?)\]\s$/,
       handler: ({ state, range, match, chain }) => {
         const $p = state.doc.resolve(range.from), checked = /x/i.test(match[1]), inList = itemAt($p);
         if ($p.parent.type.name !== 'paragraph' || (inList && $p.index($p.depth - 1) !== 0)) return null;

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ensureRich, insertInto, useApp } from '../../src/app/insert';
+import { ensureRich, insertGroups, insertInto, insertItems, matching, useApp } from '../../src/app/insert';
 import { best } from '../../src/app/Picker';
 import { editorOf, PageView } from '../../src/app/PageView';
 import { nudge, placeFor, target } from '../../src/app/drag';
@@ -9,9 +9,15 @@ import { App } from '../../src/core/app';
 import { WebHost } from '../../src/core/host';
 import { fill } from '../../src/dev/sample';
 import { restore } from '../../src/features/history';
+import { ink } from '../../src/features/ink';
+import { media } from '../../src/features/media';
 import { keep, stillMissing } from '../../src/features/rescue';
 import { fromPage, saveAsTemplate } from '../../src/features/templates';
 import { BUILT_IN, fillIn } from '../../src/features/templates/built-in';
+import { studio3d } from '../../src/features/studio3d';
+import { writing } from '../../src/features/writing';
+import { inTable } from '../../src/editor/rich/table';
+import type { RichEditor } from '../../src/editor/rich/rich';
 import { MemoryStorage } from '../../src/storage/memory';
 import { StoreError } from '../../src/storage/types';
 
@@ -33,6 +39,24 @@ beforeEach(async () => {
 afterEach(() => { render(null, box); box.remove(); });
 
 describe('things to insert', () => {
+  it('the menu shows everything, finds a to-do by any of its names, and leaves out what a table cell cannot hold', async () => {
+    [writing, ink, studio3d, media].forEach((f) => f(app));
+    await app.openPage(WAVE);
+    await vi.waitFor(() => { draw(); expect(editorOf(app.active.value)?.kind).toBe('rich'); });
+    const ed = editorOf(app.active.value) as RichEditor, titles = () => insertGroups(ed).flatMap((g) => g.items.map((i) => i.title));
+    const all = titles();
+    expect(all).toHaveLength(insertItems().length);
+    for (const t of ['3D drawing', 'Ink drawing', 'Voice note', 'Heading 1', 'Table']) expect(all).toContain(t);
+    expect(matching('', ed).map((i) => i.title).sort()).toEqual([...all].sort());
+    for (const t of ['todo', 'to-do', 'to do', 'task']) expect(matching(t, ed)[0]?.title, t).toBe('To-do list');
+    ed.editor.commands.setContent('<table><tr><th>a</th></tr><tr><td>b</td></tr></table>');
+    ed.editor.commands.setTextSelection(4);
+    expect(inTable(ed.editor)).toBe(true);
+    const cell = titles();
+    for (const t of ['Heading 1', 'Bullet list', 'Numbered list', 'To-do list', 'Quote', 'Code']) { expect(all).toContain(t); expect(cell).not.toContain(t); }
+    for (const t of ['3D drawing', 'Table', 'Date and time']) expect(cell).toContain(t);
+    expect(matching('code', ed).map((i) => i.title)).not.toContain('Code');
+  });
   it('a plain page is only turned after a yes, and the thing then goes into the new page', async () => {
     const tab = app.active.value!;
     const no = ensureRich(tab);

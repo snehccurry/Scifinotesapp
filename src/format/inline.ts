@@ -21,6 +21,8 @@ export interface InlineOptions {
 
 const space = (c: string) => c === '' || /\s/.test(c);
 const sign = (c: string) => /[\p{P}\p{S}]/u.test(c);
+/** A space that does not break. */
+const HARD = '\u00a0';
 const number = (c: string) => `&#${c.codePointAt(0)};`;
 
 /** Every sign that would be read as something other than itself. */
@@ -31,16 +33,15 @@ export function escapeText(t: string, o: { starts?: boolean; ends?: boolean } = 
     .replace(/~/g, (c, i: number, all: string) => (i === 0 || i === all.length - 1 || all[i - 1] === '~' || all[i + 1] === '~' ? `\\${c}` : c))
     .replace(/&(?=#?\w+;)/g, '\\&')
     .replace(/<(?=[a-z/!?])/gi, '\\<');
-  if (o.starts) {
-    s = s
-      .replace(/^(?:[->|]|:(?=-)|\+(?=\s|$)|#{1,6}(?=\s|$)|=+(?=\s*$))/, '\\$&')
-      .replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2')
-      // Spaces at the start of a line are dropped, or make it code. The first one is written so that it counts.
-      .replace(/^[ \t]/, number)
-      .replace(/^(&#\d+;[ \t]*)([->|]|:(?=-)|\+(?=\s|$)|#{1,6}(?=\s|$)|=+(?=\s*$))/, '$1\\$2')
-      .replace(/^(&#\d+;[ \t]*\d{1,9})([.)])(?=\s|$)/, '$1\\$2');
-  }
-  return s;
+  if (!o.starts) return s;
+  // Spaces at the start of a line are dropped by Markdown, or make it code. An indent is written with spaces that do
+  // not break: they look the same in every program, and every Markdown reader keeps them. See readIndent.
+  const lead = /^ */.exec(s)![0].length;
+  if (lead) return HARD.repeat(lead) + s.slice(lead).replace(/^\u00a0/, number);
+  return s
+    .replace(/^(?:[->|]|:(?=-)|\+(?=\s|$)|#{1,6}(?=\s|$)|=+(?=\s*$))/, '\\$&')
+    .replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2')
+    .replace(/^[\t\u00a0]/, number);
 }
 
 interface Piece { node: PMNode | null; text: string; marks: Mark[]; i: number; blank: boolean }
@@ -107,7 +108,7 @@ export function writeInline(parent: PMNode, o: InlineOptions): string {
     }
     const starts = !o.oneLine && (k === 0 || pieces[k - 1].node?.type.name === 'hardBreak');
     let s = escapeText(p.text, { starts });
-    if (o.oneLine && k === 0) s = s.replace(/^[ \t]/, number);
+    if (o.oneLine && k === 0) s = s.replace(/^[ \t\u00a0]/, number);
     if (o.heading && pieces.slice(k + 1).every((x) => x.blank)) s = s.replace(/(^|\s)(#+)$/, '$1\\$2');
     put('text', s);
   });

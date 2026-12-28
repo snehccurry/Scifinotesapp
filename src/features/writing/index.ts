@@ -5,7 +5,9 @@ import type { App } from '../../core/app';
 import { registerCommands } from '../../core/commands';
 import { addEditorHooks, tellFollow } from '../../editor/hooks';
 import { stampText } from '../../editor/plain/keys';
-import { newTable } from '../../editor/rich/table';
+import { clearIndent } from '../../editor/rich/indent';
+import type { RichEditor } from '../../editor/rich/rich';
+import { inTable, newTable } from '../../editor/rich/table';
 import { barHooks, TableBar, WordBar } from './bars';
 import { LinkBubble, linkClicks, LinkPanel } from './link';
 import { BLOCKS } from './styles';
@@ -16,9 +18,11 @@ import { Backlinks, InsertTool, MoreTool, OutlineTool } from './tools';
 export function writing(app: App) {
   useApp(app);
   const here = () => editorOf(app.active.value);
+  // A cell of a table holds one run of words, and nothing with lines of its own.
+  const outside = (ed: RichEditor) => !inTable(ed.editor);
 
   registerInsert(
-    ...BLOCKS.filter((s) => s.id !== 'text').map((s, i) => ({ id: `write.${s.id}`, title: s.title, words: s.words, icon: s.icon, keys: s.keys, order: 10 + i, run: ({ editor }: { editor: Parameters<typeof s.run>[0] }) => { s.run(editor); editor.focus(); } })),
+    ...BLOCKS.filter((s) => s.id !== 'text').map((s, i) => ({ id: `write.${s.id}`, title: s.title, words: s.words, icon: s.icon, keys: s.keys, order: 10 + i, fits: outside, run: ({ editor }: { editor: Parameters<typeof s.run>[0] }) => { clearIndent(editor.editor.state, editor.editor.view.dispatch); s.run(editor); editor.focus(); } })),
     { id: 'write.table', title: 'Table', words: 'grid rows columns cells', icon: 'table', order: 30, run: ({ editor }) => { editor.insertBlocks([newTable(editor.editor.schema)]); editor.focus(); } },
     { id: 'write.line', title: 'Line across', words: 'divider separator rule', icon: 'line', order: 31, run: ({ editor }) => { editor.insertBlocks([editor.editor.schema.nodes.horizontalRule.create()]); editor.focus(); } },
     { id: 'write.link', title: 'Link to a page', words: 'address web website url', icon: 'link', keys: 'Ctrl+L', order: 32, run: () => { app.panel.value = 'link'; } },
@@ -49,6 +53,6 @@ export function writing(app: App) {
     shown('write.headings', 'Heading 1, 2, 3', 'Ctrl+Alt+1', 'Ctrl+Alt+2', 'Ctrl+Alt+3'),
     shown('write.text', 'Back to normal text', 'Ctrl+Alt+0'),
     shown('write.lists', 'Numbers, bullets, to-do list', 'Ctrl+Shift+7', 'Ctrl+Shift+8', 'Ctrl+Shift+9'),
-    shown('write.tick', 'Tick a box, or leave a code block', 'Ctrl+Enter'),
+    shown('write.tick', 'Tick a box, or leave a table or code', 'Ctrl+Enter'),
   );
 }

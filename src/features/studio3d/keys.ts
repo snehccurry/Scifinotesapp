@@ -14,6 +14,7 @@ export const KEYS: { id: string; title: string; keys: string[] }[] = [
   { id: 'hide', title: 'Hide, delete', keys: ['H', 'Delete'] },
   { id: 'views', title: 'Look from the front, side, top, corner', keys: ['1', '2', '3', '4'] },
   { id: 'see', title: 'See all of it, flat view', keys: ['F', '5'] },
+  { id: 'look', title: 'Look at what is selected', keys: ['Shift+F'] },
   { id: 'zoom', title: 'Nearer, further', keys: ['+', '-'] },
   { id: 'sheet', title: 'Bring the sheet nearer, further', keys: ['[', ']'] },
   { id: 'enter', title: 'Place the shape, change the words', keys: ['Enter'] },

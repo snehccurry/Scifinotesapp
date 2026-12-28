@@ -49,4 +49,4 @@ export function switchLook(s: Settings): Partial<Settings> {
     ? { look: 'glass', opacityDark: s.opacity, opacity: Math.min(s.opacity, s.opacityGlass) }
     : { look: 'dark', opacityGlass: s.opacity, opacity: s.opacityDark };
 }
-export const levelName = (v: number) => (v >= 100 ? 'Solid' : v <= 40 ? 'Ghost' : 'Clear');
+export const levelName = (v: number) => (v >= 100 ? 'Solid' : v <= 40 ? 'Ghost' : 'Tinted');

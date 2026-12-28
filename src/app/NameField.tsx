@@ -1,12 +1,15 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
-/** Type a name in place: Enter or leaving keeps it, Escape puts the old one back. */
-export function NameField({ value, label, onDone }: { value: string; label: string; onDone(name: string | null): void }) {
+/**
+ * Type a name in place: Enter or leaving keeps it, Escape puts the old one back. `byKey` says that the keyboard was used,
+ * so it should go on from the row.
+ */
+export function NameField({ value, label, onDone }: { value: string; label: string; onDone(name: string | null, byKey: boolean): void }) {
   const el = useRef<HTMLInputElement>(null), done = useRef(false);
-  const finish = (v: string | null) => {
+  const finish = (v: string | null, byKey = false) => {
     if (done.current) return;
     done.current = true;
-    onDone(v);
+    onDone(v, byKey);
   };
   useLayoutEffect(() => { el.current?.focus(); el.current?.select(); }, []);
   return (
@@ -16,8 +19,8 @@ export function NameField({ value, label, onDone }: { value: string; label: stri
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.isComposing) return;
-        if (e.key === 'Enter') finish(e.currentTarget.value);
-        if (e.key === 'Escape') finish(null);
+        if (e.key === 'Enter') finish(e.currentTarget.value, true);
+        if (e.key === 'Escape') finish(null, true);
       }} />
   );
 }

@@ -23,6 +23,15 @@ const PIC = [{ type: 'image', src: 'a.png', alt: '', data: {} }], V = '[Film](fi
 describe('a block goes', () => {
   const put = (text: string, words: string) => { open(text); at(words); placeAt(ed, spotFor(ed.editor.state), PIC); return ed.text(); };
   it('below the line someone is on', () => expect(put('one\n\ntwo\n', 'one')).toBe('one\n\n![](files/a.png)\n\ntwo\n'));
+  it('dropped on an empty line, one after another, without gaps between them', () => {
+    for (const up of [1, 0]) { // on the line, and below it
+      open('one\n\n<br>\n');
+      for (const p of [PIC, [{ ...PIC[0], src: 'b.png' }]]) placeAt(ed, spotFor(ed.editor.state, ed.editor.state.doc.content.size - up), p);
+      expect(ed.text()).toBe('one\n\n![](files/a.png)\n\n![](files/b.png)\n');
+      expect(ed.editor.state.doc.lastChild!.type.name).toBe('paragraph');
+      ed.destroy();
+    }
+  });
   it('in the place of an empty line', () => { open('one\n\n<br>\n\ntwo\n'); ed.editor.commands.setTextSelection(6); placeAt(ed, spotFor(ed.editor.state), PIC); expect(ed.text()).toMatch(/^one\n\n!\[\]\(files\/a\.png\)\n\n/); });
   it('below the table, never into a cell', () => expect(put('| a | b |\n| --- | --- |\n| c | d |\n\nend\n', 'c')).toMatch(/\| c +\| d +\|\n\n!\[\]\(files\/a\.png\)\n\nend\n$/));
   it('inside a list below its item', () => expect(put('- one\n- two\n', 'one')).toMatch(/^- one\n\n {2}!\[\]\(files\/a\.png\)\n\n?- two\n$/));

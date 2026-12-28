@@ -68,6 +68,28 @@ const base: MarkdownRule = {
       state.pos += m[0].length;
       return true;
     });
+    // A picture inside a line stays the way it was written.
+    const image = md.inline.ruler.__rules__.find((r) => r.name === 'image')!.fn;
+    md.inline.ruler.at('image', (state, silent) => {
+      const from = state.pos, done = image(state, silent);
+      if (done && !silent) state.tokens.at(-1)!.meta = { source: state.src.slice(from, state.pos) };
+      return done;
+    });
+    // An indent: see escapeText in inline.ts. Before letters that are written as numbers become letters.
+    md.core.ruler.before('text_join', 'scifi_indent', ({ tokens }) => {
+      tokens.forEach((t, i) => {
+        if (t.type !== 'inline' || tokens[i - 1]?.type !== 'paragraph_open') return;
+        let fresh = true; // nothing of the line was there yet, but perhaps the start of a link
+        t.children?.forEach((c, k) => {
+          if (c.type === 'softbreak' || c.type === 'hardbreak') fresh = true;
+          else if (!c.nesting && (c.type !== 'text' || c.content)) {
+            const box = !k && tokens[i - 2]?.type === 'list_item_open' ? /^\[[ xX]\][ \t]+/.exec(c.content)?.[0].length ?? 0 : 0, lead = fresh && c.type === 'text' ? /^\u00a0*/.exec(c.content.slice(box))![0].length : 0;
+            if (lead) c.content = c.content.slice(0, box) + ' '.repeat(lead) + c.content.slice(box + lead);
+            fresh &&= box > 0 && c.content.length === box;
+          }
+        });
+      });
+    });
     // `- [ ] something to do`
     md.core.ruler.push('scifi_tasks', ({ tokens }) => {
       for (let i = 2; i < tokens.length; i++) {
@@ -223,9 +245,11 @@ export interface CodecOptions {
   href?(href: string): string;
 }
 
+/** Lists and quotes inside each other: a list takes two of these for each level. */
+const DEEPEST = 400;
 export function makeCodec(schema: Schema, extra: MarkdownRule[] = [], o: CodecOptions = {}): MarkdownCodec {
   const rules = [base, ...extra];
-  const md = markdownIt('default', { html: true, linkify: false, typographer: false });
+  const md = markdownIt('default', { html: true, linkify: false, typographer: false, maxNesting: DEEPEST });
   rules.forEach((r) => r.setup?.(md));
   const read: Record<string, ParseSpec> = Object.assign({}, ...rules.map((r) => r.read));
 
@@ -250,17 +274,15 @@ export function makeCodec(schema: Schema, extra: MarkdownRule[] = [], o: CodecOp
       out.push(token(state.Token, 'raw_block', own));
       i = end;
     }
-    state.tokens = out;
+    // The reader leaves out whatever is deeper than its limit. Such a page is kept and shown as it is written.
+    state.tokens = out.some((t) => t.level >= DEEPEST - 4) ? [token(state.Token, 'raw_block', state.src.replace(/\n+$/, ''))] : out;
   });
   function inline(T: typeof Token, list: Token[], oneLine: boolean): Token[] {
     return list.map((t) => {
       if (known(t.type)) return t;
       // The only way to write a line break in a heading.
       if (oneLine && t.type === 'html_inline' && /^<br\s*\/?>$/i.test(t.content)) return new T('hardbreak', 'br', 0);
-      if (t.type === 'image') {
-        const title = t.attrGet('title');
-        return token(T, 'raw_inline', `![${t.content}](${t.attrGet('src')}${title ? ` "${title}"` : ''})`);
-      }
+      if (t.type === 'image') return token(T, 'raw_inline', (t.meta as { source: string }).source);
       return token(T, 'raw_inline', t.content);
     });
   }

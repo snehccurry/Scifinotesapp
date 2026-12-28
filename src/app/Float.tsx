@@ -16,6 +16,8 @@ export function Float({ at, side = 'above', end, class: cls = '', role, label, c
   const place = () => {
     const b = box.current, r = at();
     if (!b) return;
+    // How high it can be without covering the line it belongs to.
+    if (r) b.style.setProperty('--room', `${Math.round(Math.max(120, r.top - 14, innerHeight - r.bottom - 12))}px`);
     const view = document.querySelector('.page:not([hidden]) .page-scroll')?.getBoundingClientRect(), { width, height } = b.getBoundingClientRect();
     const seen = r && (!view || (r.bottom > view.top - 4 && r.top < view.bottom + 4));
     b.style.visibility = seen ? '' : 'hidden';

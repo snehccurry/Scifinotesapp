@@ -13,12 +13,13 @@ const ICON: Record<FileKind, IconName> = { image: 'picture', video: 'video', aud
 const media = (f: FileInfo) => ['image', 'video', 'audio'].includes(f.kind);
 
 /** A kind of drawing: its own file, the picture of it, and the other files it needs, such as 3D models. */
-export interface Drawn { type: string; icon?: IconName; name: string; /** The ending of its file. */ file: string; picture: string; needs?(page: string, file: string): Promise<string[]> }
+export interface Drawn { type: string; icon?: IconName; name: string; /** The ending of its file. */ file: string; picture: string; needs?(page: string, file: string): Promise<string[]>; /** The picture of a drawing from its text, for its earlier versions. */ look(app: App, page: string, text: string): Promise<Look> }
+export interface Look { picture: Blob; empty: boolean }
 export const drawn: Drawn[] = [];
 
 /** One line of the list: a file, or a drawing with its picture. */
 interface Row { key: string; title: string; files: FileInfo[]; what: string; size: number; block: Embed | null; picture: string | null; icon: IconName; ids?: string[] }
-const kindFor = (name: string) => drawn.find((d) => name.toLowerCase().endsWith(d.file) && name.length > d.file.length);
+export const kindFor = (name: string) => drawn.find((d) => name.toLowerCase().endsWith(d.file) && name.length > d.file.length);
 
 export function rows(list: FileInfo[]): Row[] {
   const taken = new Set<string>(), out: Row[] = [];

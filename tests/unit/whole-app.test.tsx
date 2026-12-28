@@ -122,7 +122,7 @@ describe('the trash', () => {
     [...box.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent!.includes('File'))!.click();
     await see('It goes back to the files of its page.');
     button('Put back').click();
-    await see('Put the page back first.');
+    await see('Put back “With a file” first.');
   });
   it('can be emptied', async () => {
     open();

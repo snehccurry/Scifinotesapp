@@ -10,6 +10,7 @@ import { showMenu, type MenuItem } from '../../app/Menu';
 import { width } from '../../app/viewport';
 import type { App } from '../../core/app';
 import { pick } from '../media/block';
+import { openHistory } from '../history';
 import { Do, Rows, Steps_, StudioTop } from '../media/studio-top';
 import { sameView, type Side as SideName } from './camera';
 import { Drawing, type Source } from './drawing';
@@ -113,6 +114,7 @@ function Room({ app, d, s, source, onClose }: { app: App; d: Drawing; s: Studio;
     return ok;
   };
   useEffect(() => { studio.leave = leave; return () => { studio.leave = null; }; });
+  const earlier = async () => { if ((await leave(true)) && d.saved) openHistory(app, d.page, d.saved); };
 
   const example = (id: string) => { const e = EXAMPLES.find((x) => x.id === id)!, scene = e.make(); d.rename(e.name); s.commit(scene, [], 'Example'); s.use('select'); s.stage?.show(s.now); if (scene.camera && s.stage) s.stage.glide(s.stage.all({ ...scene.camera }, undefined, 0.8), 600); };
   const bring = async (files: File[], x?: number, y?: number) => {
@@ -200,7 +202,7 @@ function Room({ app, d, s, source, onClose }: { app: App; d: Drawing; s: Studio;
       }
       const act: Record<string, () => void> = {
         v: () => s.use('select'), b: () => s.use('shape', s.tool.value.id === 'shape' ? next(s.tool.value.shape) : 'box'), u: () => s.use('pull'), w: () => s.use('spin'), p: () => s.use('draw'), t: () => s.use('label'), e: () => s.use('erase'),
-        m: () => { s.mode.value = 'move'; }, r: () => { s.mode.value = 'turn'; }, s: () => { s.mode.value = 'size'; }, d: () => s.drop(), h: () => { if (s.picked.value.length) s.flag('hidden', true); }, f: () => s.seeAll(), delete: () => s.delete(), backspace: () => s.delete(),
+        m: () => { s.mode.value = 'move'; }, r: () => { s.mode.value = 'turn'; }, s: () => { s.mode.value = 'size'; }, d: () => s.drop(), h: () => { if (s.picked.value.length) s.flag('hidden', true); }, f: () => s.seeAll(e.shiftKey && s.picked.value.length > 0), delete: () => s.delete(), backspace: () => s.delete(),
         1: () => s.side('front'), 2: () => s.side('right'), 3: () => s.side('top'), 4: () => s.side('home'), 5: () => s.toggleFlat(), '=': () => zoomBy(0.8), '+': () => zoomBy(0.8), '-': () => zoomBy(1.25), '[': () => s.slideSheet(1), ']': () => s.slideSheet(-1), '?': () => { help.value = true; }, f1: () => { help.value = true; },
       };
       if (act[k]) does(act[k]);
@@ -221,8 +223,9 @@ function Room({ app, d, s, source, onClose }: { app: App; d: Drawing; s: Studio;
         {!s.o.readOnly && <Steps_ steps={s.steps} undo={() => s.undo()} redo={() => s.redo()} />}
         <Do icon="eye" label="Look from" menu run={(e) => open(e, 'Look from', views())} />
         {!tiny && <Do icon="export" label="Save as another file" menu run={(e) => open(e, 'Save as another file', exports_())} />}
+        {!tiny && !s.o.readOnly && <Do icon="history" label="Earlier versions" off={d.state.value === 'new'} run={() => void earlier()} />}
         {!tiny && <Do icon="help" label="How it works  (?)" run={() => { help.value = true; }} />}
-        {tiny && <Do icon="more" label="More" menu run={(e) => open(e, 'More', [...exports_(), 'line', { label: 'How it works', icon: 'help', run: () => { help.value = true; } }])} />}
+        {tiny && <Do icon="more" label="More" menu run={(e) => open(e, 'More', [...exports_(), 'line', ...(s.o.readOnly ? [] : [{ label: 'Earlier versions', icon: 'history', off: d.state.value === 'new', run: () => void earlier() } as MenuItem]), { label: 'How it works', icon: 'help', run: () => { help.value = true; } }])} />}
         <Do icon="sliders" label={side.value ? 'Hide the details' : 'Show the details'} on={side.value} run={toggleSide} />
       </StudioTop>
       <div class="studio-body">

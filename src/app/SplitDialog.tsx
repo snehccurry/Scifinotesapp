@@ -5,8 +5,10 @@ import { Dialog } from './Dialog';
 export interface SplitItem { key: string; title: string; side?: string; /** A line of its own below the title. */ about?: string; group?: string }
 
 /** A list on the left and what is picked on the right: page history, templates. */
-export function SplitDialog({ title, items, now, onPick, onEnter, onClose, empty, foot, children }: {
+export function SplitDialog({ title, top, items, now, onPick, onEnter, onClose, empty, foot, children }: {
   title: string;
+  /** Above the list: what the list is of. */
+  top?: ComponentChildren;
   items: SplitItem[];
   now: string | null;
   onPick(key: string): void;
@@ -29,6 +31,7 @@ export function SplitDialog({ title, items, now, onPick, onEnter, onClose, empty
   };
   return (
     <Dialog title={title} onClose={onClose} class={items.length ? 'is-split' : ''} focusInside={items.length > 0}>
+      {top}
       {!items.length ? typeof empty === 'string' ? <p>{empty}</p> : empty : (
         <div class="split">
           <div class="split-list" ref={list} role="listbox" aria-label={title} onKeyDown={keys}>

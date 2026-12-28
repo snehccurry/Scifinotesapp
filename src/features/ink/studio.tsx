@@ -9,6 +9,7 @@ import { showMenu, type MenuItem } from '../../app/Menu';
 import { width } from '../../app/viewport';
 import type { App } from '../../core/app';
 import { COLORS, ON_WHITE } from '../../core/colors';
+import { openHistory } from '../history';
 import { Do, Rows, Steps_, StudioTop } from '../media/studio-top';
 import { Board } from './board';
 import { pngOf, svgOf } from './draw';
@@ -70,6 +71,8 @@ function Room({ app, d, s, source, onClose }: { app: App; d: InkFile; s: InkStud
     return ok;
   };
   useEffect(() => { studio.leave = leave; return () => { studio.leave = null; }; });
+  // Ink that was wiped off a picture is gone from it, so there is nothing to go back to when it closes.
+  const now_ = d.state.value !== 'new' && !(over && !s.ink.value.strokes.length), earlier = async () => { if ((await leave(true)) && d.saved) openHistory(app, d.page, d.saved); };
 
   const send = async (what: 'png' | 'svg' | 'copy') => {
     try {
@@ -148,8 +151,9 @@ function Room({ app, d, s, source, onClose }: { app: App; d: InkFile; s: InkStud
         {!s.o.readOnly && <Steps_ steps={s.steps} undo={() => s.undo()} redo={() => s.redo()} />}
         {!s.o.readOnly && !over && <Do icon="page" label="Paper" menu run={(e) => open(e, 'Paper', paper())} />}
         {!tiny && !over && <Do icon="export" label="Save as another file" menu run={(e) => open(e, 'Save as another file', exports_)} />}
+        {!tiny && !s.o.readOnly && <Do icon="history" label="Earlier versions" off={!now_} run={() => void earlier()} />}
         {!tiny && <Do icon="help" label="How it works  (?)" run={() => { help.value = true; }} />}
-        <Do icon="more" label="More" menu run={(e) => open(e, 'More', [...(tiny && !over ? [...exports_, 'line' as const] : []), { label: 'Paste', icon: 'copy', keys: 'Ctrl+V', off: !s.canPaste, run: () => s.paste() }, { label: 'Select everything', keys: 'Ctrl+A', off: empty, run: () => s.all() }, { label: 'See all of it', icon: 'full', keys: 'F', run: () => s.fit(true) }, ...(tiny ? [{ label: 'How it works', icon: 'help', run: () => { help.value = true; } } as MenuItem] : []), ...(s.o.readOnly ? [] : ['line' as const, wipe])])} />
+        <Do icon="more" label="More" menu run={(e) => open(e, 'More', [...(tiny && !over ? [...exports_, 'line' as const] : []), { label: 'Paste', icon: 'copy', keys: 'Ctrl+V', off: !s.canPaste, run: () => s.paste() }, { label: 'Select everything', keys: 'Ctrl+A', off: empty, run: () => s.all() }, { label: 'See all of it', icon: 'full', keys: 'F', run: () => s.fit(true) }, ...(tiny && !s.o.readOnly ? [{ label: 'Earlier versions', icon: 'history', off: !now_, run: () => void earlier() } as MenuItem] : []), ...(tiny ? [{ label: 'How it works', icon: 'help', run: () => { help.value = true; } } as MenuItem] : []), ...(s.o.readOnly ? [] : ['line' as const, wipe])])} />
       </StudioTop>
       {!s.o.readOnly && <Options s={s} white={white} tiny={tiny} />}
       <div class="studio-body">

@@ -3,7 +3,7 @@
 // moved, and even when its tab was closed meanwhile.
 import { signal, type Signal } from '@preact/signals';
 import { Extension } from '@tiptap/core';
-import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
+import { Fragment, Slice, type Node as PMNode, type ResolvedPos } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state';
 import { dropPoint } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
@@ -81,10 +81,16 @@ registerRichPart({ extensions: () => [Extension.create({ name: 'arriving', addPr
 /** Where a block fits: at a place in the page, or at the cursor. An empty line stays below it, ready to type in. */
 export function spotFor(state: EditorState, at?: number): number {
   const { doc, selection: s } = state, type = state.schema.nodes.embed, end = doc.content.size;
-  if (at !== undefined) return dropPoint(doc, Math.max(0, Math.min(at, end)), new Slice(Fragment.from(type.create()), 0, 0)) ?? end;
+  const empty = ($p: ResolvedPos) => $p.parent.isTextblock && !$p.parent.content.size && $p.node(-1).canReplaceWith($p.index(-1), $p.index(-1), type);
+  if (at !== undefined) {
+    // Below the last line is on the last line, when that is empty.
+    const last = doc.lastChild, below = at >= end && last?.isTextblock && !last.content.size;
+    const to = below ? end - 1 : Math.max(0, Math.min(at, end)), $to = doc.resolve(to);
+    return empty($to) ? $to.before() : dropPoint(doc, to, new Slice(Fragment.from(type.create()), 0, 0)) ?? end;
+  }
   let $p = s instanceof NodeSelection ? doc.resolve(s.to) : s.$to;
   for (let d = $p.depth; d > 0; d--) if ($p.node(d).type.name === 'table') $p = doc.resolve($p.after(d));
-  if ($p.parent.isTextblock && !$p.parent.content.size && $p.node(-1).canReplaceWith($p.index(-1), $p.index(-1), type)) return $p.before();
+  if (empty($p)) return $p.before();
   for (let d = $p.depth; d >= 0; d--) {
     if ($p.node(d).isTextblock) continue;
     const i = $p.indexAfter(d);

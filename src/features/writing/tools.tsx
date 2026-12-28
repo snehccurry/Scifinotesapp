@@ -1,7 +1,7 @@
 // The buttons at the right of the line under a page's title, and the list of pages that link here.
 import { useEffect, useState } from 'preact/hooks';
 import { Icon } from '../../app/Icon';
-import { insertInto, insertItems } from '../../app/insert';
+import { insertGroups, insertInto, type InsertItem } from '../../app/insert';
 import { showMenu, type MenuItem } from '../../app/Menu';
 import { editorOf } from '../../app/PageView';
 import { slots } from '../../app/slots';
@@ -14,9 +14,8 @@ import type { Backlink } from '../../storage/types';
 type P = { app: App; tab: Tab };
 
 export const insertMenu = (tab: Tab): MenuItem[] => {
-  const words = insertItems().filter((i) => (i.order ?? 100) < 100), rest = insertItems().filter((i) => (i.order ?? 100) >= 100);
-  const line = (i: (typeof words)[number]): MenuItem => ({ label: i.title, icon: i.icon, keys: i.keys, run: () => void insertInto(tab, i) });
-  return [...rest.map(line), 'line', ...words.map(line)];
+  const line = (i: InsertItem): MenuItem => ({ label: i.title, icon: i.icon, keys: i.keys, run: () => void insertInto(tab, i) });
+  return insertGroups(editorOf(tab)).flatMap((g, k) => [...(k ? ['line' as const] : []), ...g.items.map(line)]);
 };
 
 export function InsertTool({ tab }: P) {

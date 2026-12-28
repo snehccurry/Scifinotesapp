@@ -46,7 +46,7 @@ export function Titlebar({ app, whole }: { app: App; whole?: boolean }) {
       {whole ? null : !page && w >= 1000 ? (
         <button type="button" class="jump" onClick={() => run('app.palette')}><Icon name="search" /><span>Search</span><kbd>Ctrl+K</kbd></button>
       ) : w >= 480 && !page ? <Tool id="app.palette" icon="search" /> : null}
-      <OpacityMeter app={app} bars={w >= 760 ? 24 : w >= 420 ? 12 : 8} />
+      <OpacityMeter app={app} bars={w >= 760 ? 24 : w >= 420 ? 12 : 6} />
       <Tool id="look.pin" icon="pin" on={s.pinned} label={s.pinned ? 'Pinned on top' : 'Pin on top'} text={w >= 1160 ? (s.pinned ? 'Pinned' : 'Pin on top') : undefined} />
       <Tool id="look.toggle" icon={glass ? 'glass' : 'dark'} label={glass ? 'Glass look. Switch to Dark' : 'Dark look. Switch to Glass'} text={w >= 1160 ? (glass ? 'Glass' : 'Dark') : undefined} />
       {!whole && <button type="button" class="tool" aria-label="More" aria-haspopup="menu" title="More" onClick={more}><Icon name="more" /></button>}

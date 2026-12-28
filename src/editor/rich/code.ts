@@ -9,6 +9,7 @@ import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/s
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { showMenu } from '../../app/Menu';
 import { backspace, dedentBlock, INDENT, pythonEnter, tab } from '../plain/keys';
+import { alsoIndented } from './indent';
 import { languageOf, LANGUAGES, loadLanguage, paint } from './languages';
 
 /** Run a command of the plain editor on the code the cursor is in, as one step of the page. */
@@ -70,6 +71,7 @@ function colours() {
 }
 
 export const Code = CodeBlock.extend({
+  addInputRules() { return alsoIndented(this.parent?.() ?? []); },
   addKeyboardShortcuts() {
     const from = this.parent?.() ?? {}, inCode = () => this.editor.isActive('codeBlock'), either = (k: string, c: StateCommand) => () => run(this.editor, c) || (from[k]?.({ editor: this.editor }) ?? false);
     return {

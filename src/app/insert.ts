@@ -28,6 +28,8 @@ export interface InsertItem {
   keys?: string;
   /** Lower comes first. Words are 0 to 99, media from 100. */
   order?: number;
+  /** Left out of the menus where it cannot go, such as a heading inside a table. */
+  fits?(ed: RichEditor): boolean;
   run(ctx: InsertContext): void | Promise<void>;
 }
 
@@ -40,11 +42,18 @@ export function registerInsert(...list: InsertItem[]) {
   items.sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
 }
 export const insertItems = (): readonly InsertItem[] => items;
+const fitting = (ed?: PageEditor) => items.filter((it) => !it.fits || !isRich(ed) || it.fits(ed));
+const isWords = (it: InsertItem) => (it.order ?? 100) < 100;
+/** Everything that can go where the cursor is, in the order of both menus. */
+export const insertGroups = (ed?: PageEditor): { name: string; items: InsertItem[] }[] => [
+  { name: 'Pictures, video and drawings', items: fitting(ed).filter((it) => !isWords(it)) },
+  { name: 'Words', items: fitting(ed).filter(isWords) },
+].filter((g) => g.items.length);
 
 /** The things that fit what was typed after `/`, best first. */
-export function matching(typed: string): InsertItem[] {
-  const t = typed.trim().toLowerCase();
-  if (!t) return [...items];
+export function matching(typed: string, ed?: PageEditor): InsertItem[] {
+  const t = typed.trim().toLowerCase(), items = fitting(ed);
+  if (!t) return items;
   const rank = (it: InsertItem) => {
     const title = it.title.toLowerCase(), all = `${title} ${(it.words ?? '').toLowerCase()}`;
     if (title.startsWith(t)) return 3;

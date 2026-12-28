@@ -60,6 +60,7 @@ describe('.glb', () => {
     await refuses('glb', glb({ asset: { version: '2.0' }, buffers: [{ uri: 'https://example.com/x.bin', byteLength: 4 }] }), /other files/);
     await refuses('glb', glb({ asset: { version: '2.0' }, extensionsRequired: ['KHR_draco_mesh_compression'] }), /without compression/);
     await refuses('glb', glb({ asset: { version: '2.0' }, scenes: [{ nodes: [] }], scene: 0 }), /no solid shape/);
+    await refuses('glb', glb({ asset: { version: '2.0' } }), /^There is no solid shape in this file\.$/);
     const cut = JSON.parse(new TextDecoder().decode(good.subarray(20, 20 + new DataView(good.buffer).getUint32(12, true))));
     cut.accessors[0].count = 9999;
     await refuses('glb', glb(cut, good.slice(28 + new DataView(good.buffer).getUint32(12, true))), /damaged/);
