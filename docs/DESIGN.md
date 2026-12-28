@@ -1,4 +1,4 @@
-# Sci-fi Notes 2: design
+# Sci-fi Notes 3: design
 
 What the new app is, how it is built, and the contracts that let several people add to it without breaking each other's work. Read all of it before changing code.
 
@@ -14,7 +14,7 @@ The first app (`notesapp.py`) stays in the repository, and stays the released on
 | Pin on top, for page windows too | Same |
 | Notebooks, sections, pages, tabs | Same places. Click opens here; double-click, hold, Ctrl+click or middle-click opens a new tab |
 | A page in its own window; a page is open in one place at a time | Same |
-| Python-style indenting, bullets, numbers, Alt+Up/Down, Ctrl+D, Ctrl+. | Same rules, tested case by case in `tests/unit/plain-keys.test.ts` |
+| Python-style indenting, bullets, numbers, Alt+Up/Down, Ctrl+D, Ctrl+. | Same rules in both kinds of page, tested case by case in `tests/unit/plain-keys.test.ts` and `editors.test.ts` |
 | Plain `.txt` files in `Documents\SciFiNotes`, or `SCIFINOTES_HOME` | Same folder, same files |
 | Deleting goes to `.trash` | Same folder; Undo puts it back, and the trash screen shows what is in it |
 | Remembers tabs, windows, look, sizes | Same; the old settings are read once |
@@ -121,6 +121,8 @@ Physics/                              notebook
 - **A page folder** is any folder at page depth with a `page.md`. The folder's name is the page's name. Renaming, moving, copying and deleting are each one folder operation, so a page and its files cannot come apart.
 - **References** (`Ref`) are paths under the notes folder with `/`: `Physics/Waves/Wave equation` or `Physics/Waves/Doppler effect.txt`. Refs change when things are renamed or moved. Never keep one: read `session.ref` or `ctx.page.ref()` each time.
 - **Exact titles.** A title such as "What is 5/7?" cannot be a file name, so `What is 5-7` is on disk and the exact title is in the parent's `.scifi.json`. `clean_name` (Rust) and `cleanName` (TypeScript) share their test cases. A stored title is only used while it still fits its file name, so a file renamed in Explorer shows its new name. Without that file you see the file name. Nothing else depends on it.
+- **A `.scifi.json` that cannot be read is not an empty one.** Another program may hold it for a moment. Reading waits up to about a second and then shows file names; a change that would have to write it is refused with a message, because writing would throw the titles and order away.
+- **Names of devices** (`Con`, `Aux`, `COM1` ...) are never given to new things, but what already has such a name is shown, opened, saved and backed up like everything else. The first app could make them. `check_part` says which.
 - **Page ids** are in the parent's `.scifi.json` and travel with moves, trash and restore. `storage.ensureId(ref)` makes one when it is missing.
 - **Encodings.** UTF-8 with or without a marker, UTF-16 and Windows-1252 all open. Line endings are kept. A file that was not UTF-8 is copied to history as it was before its first save.
 
@@ -128,7 +130,8 @@ Physics/                              notebook
 
 1. Only `store/src/files.rs` writes: temporary file beside the target, flush to disk, rename over it. The creation time is kept, because pages sort by it. New things get an age later than the last one made (`Store::age`), because Windows' file clock stands still for a moment and two of the same age would change places. `killed_while_saving_the_page_is_always_whole` stops the writer at random moments, and `full_disk.rs` lets every single step fail in turn.
 2. Opening never writes. Saving the same words never writes. `opening_and_reading_old_notebooks_changes_nothing` checks every byte and time stamp.
-3. Before a save replaces text, the old text goes to history if five minutes have passed, or always with `keep`. Use `keep` before anything big: replace all, restore, import over.
+3. Before a save replaces text, the old text goes to history if five minutes have passed, or always with `keep`. Use `keep` before anything big: replace all, restore, import over. A drawing that is replaced keeps its old version by the same clock, and always when a fifth of it is gone or it has just been emptied (`lost_a_part` in `transfer.rs`, `lostAPart` in `memory.ts`).
+   A file that is replaced keeps exactly the name it was given. Cutting a long name again there once wrote one drawing over another.
 4. A save names the version it started from (`rev`). If the file has changed since, nothing is written and the person chooses. The other text goes to history. The look and the write happen under one lock (`lock.rs`, an empty file in the PC's temporary folder), so two copies of the app cannot both think they were first. Other programs do not know the lock; for them the file is looked at once more right before it is replaced.
 5. Nothing is deleted by leaving a page. A picture that is no longer in the text stays in `files/`, because an earlier version may need it. A clean-up must check history first, move to the trash and ask.
 6. Big files arrive in pieces of 512 KB (bigger ones make typing and playing stutter) as `files/.part-*` and get their name when complete. Cancelling, a failure, closing the window and moving the page to the trash remove it. The line in the page is written only after the file has its name, so a page never points at half a file.
@@ -153,6 +156,9 @@ GitHub-style Markdown, readable anywhere. Blocks are one ordinary line, with the
 - **Whatever the editor has no node for is kept word for word**: HTML, pictures on other sites, another app's extras. It becomes `rawBlock` or `rawInline`, is shown as text, never runs and never loads.
 - **Tables** are GitHub tables: one line for each row, columns padded so the text file can be read, `:-:` for alignment, `\|` for a bar in a cell. A cell holds words, not blocks. **To-do items** are `- [ ]` and `- [x]`, also between ordinary items.
 - Where Markdown would read a letter as a sign, or lose a space, the writer uses a backslash or `&#NN;`. `core/words.ts`, `store/src/words.rs` and the editor all read both. A test writes and reads thousands of random pages: opening and saving must give the same page back.
+- **The indent of a line** is written as no-break spaces at its start, because Markdown drops ordinary ones and four of them would make code. They look like spaces in every program. A real no-break space at the start of a line is written as `&#160;`. The editor, `words.ts` and `words.rs` read them as an indent.
+- **`*` `_` and `~` only make bold or italic while typing when they stand right beside a word on both ends** (`rich/signs.ts`), so `2 * pi * r` stays a sum. One Undo gives the signs back.
+- Lists and quotes can be 400 levels deep. A page with more is shown as one block of its own text, so nothing of it can be lost.
 - An empty line someone made is `<br>`. A line break is a backslash at the end of the line.
 - Front matter written by other apps is kept as it is. The app adds none.
 - Tags are `#words` in the text, in both kinds of page.
@@ -243,6 +249,10 @@ Files are shown with `storage.fileUrl(page, name)`. In the app that is `http://m
 
 **The trash** is `trash`, `trashFile`, `trashList`, `trashLook` (the words of a page, or the pages of a section or notebook, and how much it is), `trashRestore` and `trashDelete`. Looking changes nothing. Restoring gives a free name when the old one is taken, and makes the notebook again when it is gone.
 
+Trashed things remember the ids of their page, section and notebook. So a file finds its page, and a page its section, after they got new names, and never go into another one that has taken the old name.
+
+**Earlier versions of drawings** are `fileHistory`, `fileHistoryRead` and `fileRestore`. Bringing one back keeps the version it replaces. The page history (`features/history`) shows them beside the words of the page: `media/versions.ts` draws an old version with the `look` of its kind (`drawn` in `media/files.tsx`).
+
 **A backup** is made and read in Rust like an export: `host.pickBackup(name)` and `host.openBackup()` show Windows' dialog and give back a handle, with `progress` to ask and `stop`. `host.pickFolder()` and `useFolder` choose another notes folder; the app then starts again with it. It moves nothing: people copy their notes in File Explorer, where they see what happens.
 
 **Export** never gives the page a path. `host.pickExport(kind, name)` lets Rust show Windows' dialog and gives back a handle (`Export`): `copy` a page, section or notebook with its files, or write a web page bit by bit (`text`, `picture` as data, `attach` for video and sound, `finish`), or write a file made in the window (`bytes`, for the kinds `png`, `glb` and `stl`), or print the window to a PDF (`pdf`). A file gets its name when it is complete; `cancel` leaves nothing behind. The document itself is drawn by `features/exchange/render.ts` from the same nodes as the editor. For the PDF it is put into `#print`, the only thing the print style shows.
@@ -305,6 +315,7 @@ An instrument you see through: ink-blue or smoke, hairlines, small corners, one 
 - Anything on glass must be readable over a white slide and over a black video, at 72 % and at 37 %.
 - The accent marks what is active or can be pressed. The segmented bar of the meter is the app's own way to show an amount: use it for progress, trim and volume instead of a plain bar.
 - Icons come from `app/Icon.tsx`: 16 by 16, 1.25 line, square ends. Draw new ones there; no icon packs, no emoji.
+- The line under a page's name in the list is `core/peek.ts`: its first words, without the signs of tables, boxes and headings, and with the signs of a sum.
 - Sentence case, short plain words, no idioms. A button says what it does: "Move to trash", then "Undo". Errors say what happened and what to do. Empty places say what to do next.
 - An action that takes something away is `danger`: it comes last in the search box, whatever was typed, and never has the first key.
 - The list of pages draws only what can be seen. Its rows are 52 px high (`ROW` in `Sidebar.tsx` and `.row.is-page` in `shell.css` must agree).
@@ -323,7 +334,7 @@ An instrument you see through: ink-blue or smoke, hairlines, small corners, one 
 | --- | --- |
 | Ctrl+K, Ctrl+P | Search pages and actions |
 | Ctrl+N / Ctrl+Alt+N | New page / new plain page |
-| F2, Delete, Ctrl+S | Rename, move to trash (in lists), save now |
+| F2, Delete, Ctrl+S | Rename, move to trash (in lists), save now. After Delete the next row has the keyboard, and Ctrl+Z there brings the last one back (`app/undo.ts`) |
 | Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab | Close tab, next, previous |
 | Ctrl+Shift+O, Ctrl+\ | Page in its own window, show or hide notebooks |
 | Ctrl+Shift+P, Ctrl+Shift+G | Pin on top, Dark or Glass |
@@ -345,7 +356,7 @@ An instrument you see through: ink-blue or smoke, hairlines, small corners, one 
 | M, N, C, F (in a player) | Sound off, note this moment, save it as a picture, whole screen |
 | Arrows, + -, 0, F (full view) | Next picture, zoom, fit, whole screen |
 | Ctrl+Shift+D | New 3D drawing |
-| Letters, numbers, arrows (in the 3D studio) | The list is in `studio3d/keys.ts`, in the studio's help (`?`) and in the shortcuts sheet |
+| Letters, numbers, arrows (in the 3D studio) | F shows all of it, Shift+F what is selected. The list is in `studio3d/keys.ts`, in the studio's help (`?`) and in the shortcuts sheet |
 | Ctrl+Shift+I | New ink drawing |
 | Letters, arrows (in the ink studio) | The list is in `ink/keys.ts`, in the studio's help (`?`) and in the shortcuts sheet |
 | Ctrl+Shift+Delete, Ctrl+Shift+B | Trash; back up, or bring notes back |
@@ -362,10 +373,10 @@ A feature is a folder in `src/features/<name>/` with `index.ts` exporting `insta
 - `addFiles(tab, sources, { at?, more? })` from `features/media/add.ts`: copy files into a page with progress and cancel and put a block for each. It asks on a plain page, finds its place again after typing, renames and moves, and works when the tab is closed. `putOn(page, blocks)` puts blocks for files that are there already.
 - `barFor` in `features/media/bar.tsx`: the bar over a selected block of another type (its name, how it is opened, what its caption is called). Size, side, full view, copy and remove come with it.
 - `carriers` and `takers` in `features/media/add.ts`. A carrier says which other files a file needs (a drawing needs its models) and hears their new names after a copy. A taker gets dropped and pasted files first and may keep them (a dropped `.glb` starts a drawing).
-- `drawn` in `features/media/files.tsx`: a kind of drawing with a file, a picture and its parts, shown as one line in the list of files.
+- `drawn` in `features/media/files.tsx`: a kind of drawing with a file, a picture and its parts, shown as one line in the list of files. Its `look` makes a picture of any version, for the page history.
 - `pictureLayers` in `features/media/picture.tsx`: draw over a picture, such as ink. Gets the crop; the layer must fill the same box. Call `refresh(name)` after replacing a file.
 - `registerRichPart({ extensions, markdown })`: new editor nodes **with** their Markdown reader and writer, and a round-trip test.
-- `registerInsert({ id, title, words, icon, order, run(ctx) })`: a line in the insert menu (`/`, and the plus on every page). `ctx` has `app`, `tab`, `editor`, `page` and `embed({ type, src, alt, data })`. Words have an `order` of 0 to 99, media from 100. On a plain page the app asks first and `run` gets the new page.
+- `registerInsert({ id, title, words, icon, order, run(ctx) })`: a line in the insert menu (`/`, and the plus on every page). `ctx` has `app`, `tab`, `editor`, `page` and `embed({ type, src, alt, data })`. Words have an `order` of 0 to 99, media from 100; the menu shows the two as groups, media first. `fits(editor)` hides a line where it cannot work, such as a heading in a table. On a plain page the app asks first and `run` gets the new page.
 - `ensureRich(tab)`: the page's ref when it can hold pictures and drawings, after asking to turn a plain page into one. Null when the answer was no. Use the ref it gives back: the old one is gone.
 - `registerCommands(...)`, `addPanel(name, Component, { whole? })` (opens when `app.panel.value = name`), `slots.appMenu`, `slots.palette`. A `whole` panel fills the window under the title bar, for a studio: the page behind it is not drawn and cannot be reached. It is not a dialog, so menus, messages and questions work over it. Let `app.beforeClose` save what is open.
 - A panel is a modal dialog: menus and messages outside it cannot be reached while it is open. Put buttons and answers inside the panel.
@@ -417,8 +428,8 @@ A studio that fills the window. Four ways to begin: place a shape, pull a sketch
 | `drawing.ts`, `copies.ts` | Files on the page: saving by itself, conflicts, the picture; models that go along with a copy |
 | `studio.tsx`, `gizmo.tsx`, `panel.tsx`, `start.tsx`, `live.tsx`, `block.tsx` | What is seen |
 
-- **One 3D picture at a time.** `Stage.open` closes the one before. `close` frees the graphics card at once (`forceContextLoss`), because a browser engine only allows a few and frees them late. It draws only when something changed.
-- **A new drawing is nothing until there is something in it.** Then its file, its picture and the line on the page are written. The drawing is saved 0.9 seconds after the last change, its picture a little later and when it is closed. If it is empty again when closed, it is taken back into the trash.
+- **One 3D picture at a time.** `Stage.open` closes the one before. `close` frees the graphics card at once (`forceContextLoss`), because a browser engine only allows a few and frees them late. `drawings that were closed leave nothing behind in memory` counts it in the real window. Measure memory with care: Playwright's `waitForSelector` and `$` hold on to every element they return, and its network recording keeps every file that was read, so both look like a leak of the app. Use locators, and a plain debugging connection when the size of the process matters. It draws only when something changed.
+- **A new drawing is nothing until there is something in it.** Then its file, its picture and the line on the page are written. The drawing is saved 0.9 seconds after the last change, its picture a little later and when it is closed. If it is empty again when closed, it is taken back into the trash. A drawing that was there before and is emptied stays, and its picture says so: a picture of 2 by 1 dots means empty, 1 by 1 that it could not be made (`NOTHING` and `BLANK` in `drawing.ts`). The page shows a card with *Earlier versions* for both.
 - **Changed somewhere else meanwhile**: nothing is written over. What was drawn here is kept as a second drawing next to it. A page that is gone gets a new one for the drawing.
 - **The hand never surprises.** Beside things a drag looks around. The view turns around what is selected or under the pointer. Coming nearer goes to what is under the pointer, and never past it. New things stand on what is below the pointer. Half a centimetre is the step, Alt lets go of it. A line that is nearly a circle or a rectangle becomes one, and one Undo brings the hand-drawn line back.
 - **Everything is a step**: placing, moving, colours, light, names, kept views. What is only looked at is not.
