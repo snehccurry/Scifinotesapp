@@ -1,8 +1,8 @@
 # What changed
 
-## 3.0.0 (not released yet)
+## 3.0.0 (28 December 2026)
 
-A new app that opens the same notebooks. The first app is still in this repository and is still the one to download.
+A new app that opens the same notebooks. The first app is still in this repository, and version 2.1 can still be downloaded.
 
 **On a page**
 

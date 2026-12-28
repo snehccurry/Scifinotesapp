@@ -14,7 +14,9 @@
 
 </div>
 
-This branch is **version 3**, a new app that opens the same notebooks. It isn't released yet: the [latest release](https://github.com/snehccurry/Scifinotesapp/releases/latest) is still the first app, which is [described below](#the-first-app). [What changed](CHANGELOG.md) lists what is new.
+<p align="center"><a href="https://github.com/snehccurry/Scifinotesapp/releases/latest/download/SciFiNotes.exe"><strong>⬇ Download SciFiNotes.exe</strong></a> · Windows · no install needed · <a href="https://github.com/snehccurry/Scifinotesapp/releases/latest">release notes</a></p>
+
+**Version 3 is a new app that opens the same notebooks.** The exe isn't signed, so Windows may say it's from an unknown publisher the first time: click **More info → Run anyway**. [What changed](CHANGELOG.md) lists what is new. The [first app](#the-first-app) is still here too.
 
 ## Write over the lecture
 
@@ -85,9 +87,9 @@ To keep your notes somewhere else, open **Settings → Notes folder**, or set `S
 
 ## The first app
 
-`notesapp.py` is the first Sci-fi Notes, and still the released one. It uses the same notes folder, so you can go back to it at any time: it opens every plain page, and doesn't show the new kind.
+`notesapp.py` is the first Sci-fi Notes, up to [version 2.1](https://github.com/snehccurry/Scifinotesapp/releases/tag/v2.1.0). It uses the same notes folder, so you can go back to it at any time: it opens every plain page, and doesn't show the new kind.
 
-<p><a href="https://github.com/snehccurry/Scifinotesapp/releases/latest/download/SciFiNotes.exe"><strong>⬇ Download SciFiNotes.exe</strong></a> · Windows · no install needed · <a href="https://github.com/snehccurry/Scifinotesapp/releases/latest">release notes</a></p>
+<p><a href="https://github.com/snehccurry/Scifinotesapp/releases/download/v2.1.0/SciFiNotes.exe"><strong>⬇ Download version 2.1</strong></a> · Windows · no install needed · <a href="https://github.com/snehccurry/Scifinotesapp/releases/tag/v2.1.0">release notes</a></p>
 
 <img src="docs/images/02-glass.webp" width="900" alt="The first Sci-fi Notes in Glass mode at 72% opacity over a lecture slide titled Waves and Oscillations; the slide's damped wave shows through behind the notes">
 
@@ -132,7 +134,7 @@ Right-click notebooks, sections and pages to rename, delete or open them. **Impo
 
 ### Run it
 
-**Easiest:** download [SciFiNotes.exe](https://github.com/snehccurry/Scifinotesapp/releases/latest/download/SciFiNotes.exe) from the [latest release](https://github.com/snehccurry/Scifinotesapp/releases/latest) and double-click it. It runs on Windows without Python. The exe isn't code-signed, so the first time Windows may say it's from an unknown publisher: click **More info → Run anyway**.
+**Easiest:** download [SciFiNotes.exe](https://github.com/snehccurry/Scifinotesapp/releases/download/v2.1.0/SciFiNotes.exe) from [version 2.1](https://github.com/snehccurry/Scifinotesapp/releases/tag/v2.1.0) and double-click it. It runs on Windows without Python. The exe isn't code-signed, so the first time Windows may say it's from an unknown publisher: click **More info → Run anyway**.
 
 **From source:** you need Python 3.9 or later for Windows. The installer from [python.org](https://www.python.org/downloads/) includes tkinter, and nothing else is needed.
 
