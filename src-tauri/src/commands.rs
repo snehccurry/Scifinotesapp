@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use crate::App;
 use scifi_store::store::{Kind, Moved, NotebookNode, PageDoc, PageMeta, Saved};
 use scifi_store::trash::{TrashItem, TrashLook};
-use scifi_store::{history::Version, history::VersionText, transfer::FileInfo, Result, Store, StoreError};
+use scifi_store::{history::Version, history::VersionText, transfer::FileInfo, transfer::GoneDrawing, Result, Store, StoreError};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::sync::MutexGuard;
@@ -193,6 +193,10 @@ pub fn history(s: S, page: &str) -> Result<Vec<Version>> {
 #[tauri::command(async)]
 pub fn history_read(s: S, page: &str, id: &str) -> Result<VersionText> {
     s.store().history_read(page, id)
+}
+#[tauri::command(async)]
+pub fn gone_drawings(s: S, page: &str) -> Result<Vec<GoneDrawing>> {
+    s.reader.gone_drawings(page)
 }
 /// The earlier versions of a drawing on a page, and one of them as text.
 #[tauri::command(async)]

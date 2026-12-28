@@ -198,6 +198,7 @@ fn main() {
             commands::trash_delete,
             commands::history,
             commands::history_read,
+            commands::gone_drawings,
             commands::file_history,
             commands::file_history_read,
             commands::file_restore,

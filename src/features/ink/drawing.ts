@@ -6,7 +6,7 @@ import type { Embed } from '../../format/embed';
 import { PageDrawing, type DrawingKind, type DrawingSource } from '../media/drawing';
 import { svgOf } from './draw';
 import { readInk, writeInk } from './file';
-import { EMPTY, type Ink } from './model';
+import { EMPTY, strokesOf, type Ink } from './model';
 
 export const DRAWING = '.ink.json', PICTURE = '.ink.svg';
 /** The picture that belongs to a drawing's file. */
@@ -21,6 +21,8 @@ export const lookOf = (d: Ink, name?: string) => new Blob([svgOf(d, name)], { ty
 const KIND: DrawingKind<Ink> = {
   type: 'ink', file: DRAWING, picture: PICTURE, called: 'Ink drawing', empty: EMPTY, eager: true,
   isEmpty: (d) => !d.strokes.length,
+  // How long all lines are together: a line that is rubbed through becomes two, and still that is less.
+  much: (d) => strokesOf(d).reduce((sum, { at }) => at.reduce((n, _v, i) => (i % 2 || i < 2 ? n : n + Math.hypot(at[i] - at[i - 2], at[i + 1] - at[i - 1])), sum + 1), 0),
   read: readInk,
   write: writeInk,
 };

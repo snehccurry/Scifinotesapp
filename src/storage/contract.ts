@@ -116,6 +116,40 @@ export const contract: ContractCase[] = [
     same((await s.fileHistory(p, name)).map((v) => v.size), [small('1, 2').length, small('1, 2, 3').length], 'the first one, and the last one with something in it');
     await fails(s.writeFile(p, '../page.md', 'x', true), 'badRef', 'outside');
   } },
+  { name: 'what was wiped is kept, however new and however small, and so is the sign that it was', async run(s) {
+    const { waves } = await place(s);
+    const p = (await s.createPage(waves, 'P', 'rich', 'a')).ref;
+    for (const text of ['Buy milk', '', 'Call home']) await s.savePage(p, text, null);
+    const past = await s.history(p);
+    same(past.map((v) => v.size), [0, 8, 1], 'the empty page after the full one');
+    same((await s.historyRead(p, past[1].id)).text, 'Buy milk', 'the words');
+    await s.savePage(p, 'Call home now', null);
+    same((await s.history(p)).length, 3, 'typing on makes no version');
+  } },
+  { name: 'the earlier versions of a drawing go to the trash and come back with it', async run(s) {
+    const { waves } = await place(s);
+    const p = (await s.createPage(waves, 'P', 'rich')).ref, ink = (n: number) => `{ "v": 1, "strokes": [${Array(n).fill('"a line"').join(', ')}] }`, name = 'Ink drawing.ink.json';
+    const at = async (page: string, file: string) => (await s.fileHistory(page, file)).map((v) => v.size);
+    for (const n of [1, 9, 0, 4]) await s.writeFile(p, name, ink(n), n !== 1);
+    const past = [ink(0).length, ink(9).length, ink(1).length];
+    same(await at(p, name), past, 'versions');
+    same(await s.goneDrawings(p), [], 'nothing is gone');
+    const gone = await s.trashFile(p, name);
+    same([await s.goneDrawings(p), await at(p, name)], [[{ name, trash: gone.id }], past], 'they can still be looked at');
+    same((await s.trashList()).filter((i) => i.from.startsWith(`${p}/`)).length, 1, 'one thing in the trash');
+    // Another drawing that gets the same name has nothing to do with them.
+    same((await s.writeFile(p, name, ink(2), false)).name, name, 'the name is free');
+    same([await s.goneDrawings(p), await at(p, name)], [[], []], 'a new drawing has no earlier versions');
+    await s.trashRestore(gone.id);
+    const back = 'Ink drawing (2).ink.json';
+    same([(await s.files(p)).map((f) => f.name), await at(p, back), await at(p, name)], [[back, name], past, []], 'back under a free name, with its own versions');
+    // One of them is brought back while the drawing is in the trash.
+    const again = await s.trashFile(p, back), full = (await s.fileHistory(p, back))[1];
+    same(await s.fileRestore(p, back, full.id), null, 'nothing was there');
+    same([(await s.files(p)).find((f) => f.name === back)!.size, await at(p, back)], [ink(9).length, past], 'the drawing and its versions');
+    same((await s.trashList()).some((i) => i.id === again.id), true, 'what was deleted is still in the trash');
+    same([await s.trashRestore(again.id), await at(p, 'Ink drawing (3).ink.json')], [p, []], 'and comes back beside it');
+  } },
   { name: 'what was deleted finds its place after a rename', async run(s) {
     const { nb, waves } = await place(s);
     const p = (await s.createPage(waves, 'Seaside', 'rich')).ref, q = (await s.createPage(waves, 'Cliffs', 'rich')).ref;

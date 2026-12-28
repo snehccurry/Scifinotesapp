@@ -2,14 +2,16 @@
 // other program can show. The drawing is always written first. Changes are saved while the studio is open. The 3D
 // studio and the ink studio both work this way.
 import { signal } from '@preact/signals';
+import { closeHistory } from '@tiptap/pm/history';
 import { editorOf } from '../../app/PageView';
-import type { App } from '../../core/app';
+import type { App, Tab } from '../../core/app';
 import { cleanName, follow, MOST_NAME } from '../../core/names';
 import { isRich } from '../../editor/rich/rich';
 import type { Embed } from '../../format/embed';
 import { StoreError, type Ref, type Storage } from '../../storage/types';
 import { putOn, tabFor } from './add';
 import { refresh } from './block';
+import { kindFor } from './files';
 
 /** More letters than this is not a drawing somebody made. */
 export const MOST_LETTERS = 60_000_000;
@@ -36,6 +38,13 @@ export function followPages(app: App) {
   listening.add(app);
   app.onMoved.push((from, to) => movers.forEach((f) => f(from, to)));
 }
+/** A page for something that is asked for later, such as an Undo: `ref` is its place then. `stop` when nobody can ask any more. */
+export function follower(app: App, page: Ref) {
+  const at = { ref: page, stop: () => { const i = movers.indexOf(hear); if (i >= 0) movers.splice(i, 1); } }, hear = (from: Ref, to: Ref) => { at.ref = follow(at.ref, from, to); };
+  followPages(app);
+  movers.push(hear);
+  return at;
+}
 
 /** Where a drawing comes from: a block that is on a page, or nothing yet. */
 export interface DrawingSource<T> { page: Ref; file?: string; src?: string; name?: string; readOnly?: boolean; /** What a new drawing starts with. */ start?: T }
@@ -49,6 +58,8 @@ export interface DrawingKind<T> {
   called: string;
   empty: T;
   isEmpty(d: T): boolean;
+  /** How much there is in it. Less than before means that something was taken away. */
+  much(d: T): number;
   read(text: string): { drawing: T; odd: number; newer: boolean };
   write(d: T): string;
   /** There is nothing to see in it. The same as empty, unless it can also have things that do not show. */
@@ -74,6 +85,8 @@ export abstract class PageDrawing<T> {
   /** The words as they are on the disk. */
   private disk = '';
   private now: T;
+  /** The drawing before its last lines or things were taken away. */
+  private full: T | null = null;
   private pictured: T | null = null;
   private soon: ReturnType<typeof setTimeout> | undefined;
   private later: ReturnType<typeof setTimeout> | undefined;
@@ -120,13 +133,13 @@ export abstract class PageDrawing<T> {
       const c = change(e);
       if (c) tr.setNodeMarkup(pos, undefined, { ...e, ...c, data: Object.fromEntries(Object.entries({ ...e.data, ...c.data }).filter(([, v]) => v !== undefined)) }); else tr.delete(pos, pos + size);
     }
-    view.dispatch(tr);
+    view.dispatch(closeHistory(tr)); // never one step with what was typed or drawn just before
     await tab?.session.flush();
     return true;
   }
 
   async open(): Promise<T> {
-    if (!this.file) return (this.scene = this.now = this.from.start ?? this.kind.empty);
+    if (!this.file) return this.saw(this.scene = this.now = this.from.start ?? this.kind.empty);
     this.disk = await readText(this.app.storage, this.page, this.file);
     const r = this.kind.read(this.disk);
     this.odd = r.odd;
@@ -135,7 +148,12 @@ export abstract class PageDrawing<T> {
     // When its picture is missing or could not be made, closing makes a new one, also without a change.
     const seen = this.src && (await this.app.storage.files(this.page)).find((f) => f.name === this.src);
     this.pictured = seen && seen.size > this.blank(false).length ? r.drawing : null;
-    return (this.scene = this.now = r.drawing);
+    return this.saw(this.scene = this.now = r.drawing);
+  }
+  /** Remember what comes back when nothing is left: not one rubbed out line after another, but the drawing before that. */
+  private saw(s: T): T {
+    if (!this.kind.isEmpty(s) && (!this.full || this.kind.much(s) >= this.kind.much(this.now))) this.full = s;
+    return s;
   }
   /** Its file on the page, once there is one. */
   get saved(): string | null { return this.file; }
@@ -147,7 +165,7 @@ export abstract class PageDrawing<T> {
   /** The drawing changed: save it in a moment. */
   change(s: T) {
     if (this.readOnly) return;
-    this.now = s;
+    this.now = this.saw(s);
     clearTimeout(this.soon);
     this.soon = setTimeout(() => void this.save(), 900);
   }
@@ -234,7 +252,9 @@ export abstract class PageDrawing<T> {
   private pictureName() { return this.file!.slice(0, -this.kind.file.length) + this.kind.picture; }
   /** A name both files can have. Never longer than names may be: a longer one is cut, and could become another drawing's. */
   private async freeName(want: string): Promise<string> {
-    const k = this.kind, base = [...(cleanName(want) || k.called)], there = new Set((await this.app.storage.files(this.page)).map((f) => f.name.toLowerCase()));
+    // Also not the name of a drawing that can still come back to this page, with its earlier versions or by Ctrl+Z.
+    const k = this.kind, store = this.app.storage, base = [...(cleanName(want) || k.called)], gone = await store.goneDrawings(this.page).catch(() => []);
+    const there = new Set([...(await store.files(this.page)).map((f) => f.name), ...gone.map((d) => d.name)].map((n) => n.toLowerCase()));
     for (let i = 1; ; i++) {
       const tail = i === 1 ? '' : ` ${i}`, n = base.slice(0, MOST_NAME - tail.length).join('').trimEnd() + tail;
       if (!there.has((n + k.file).toLowerCase()) && !there.has((n + k.picture).toLowerCase())) return n;
@@ -255,7 +275,7 @@ export abstract class PageDrawing<T> {
   /** Save the last changes and let go. False when they could not be saved: then nothing is closed. */
   async close(last: T): Promise<boolean> {
     clearTimeout(this.later);
-    if (!this.readOnly) this.now = last;
+    if (!this.readOnly) this.now = this.saw(last);
     if (this.takesBack(last) && this.file) { this.end(); await this.takeBack(); return true; }
     const ok = await this.save(true);
     if (ok) this.end();
@@ -267,11 +287,53 @@ export abstract class PageDrawing<T> {
   letGo() { if (!this.shut) void this.close(this.now); }
   /** Leave it, saved or not. */
   end() { this.shut = true; clearTimeout(this.soon); clearTimeout(this.later); const i = movers.indexOf(this.hear); if (i >= 0) movers.splice(i, 1); }
-  /** A drawing that was left empty. */
+  /** A drawing that was left empty. What goes to the trash is the drawing before its last lines went, not the empty sheet. */
   private async takeBack() {
-    const file = this.file!;
+    const file = this.file!, tab = tabFor(this.page), gone: [name: string, id: string][] = [];
     await this.work;
+    await this.refill().catch(() => {}); // then its earlier versions have it, and they go along
     await this.blocks((e) => this.shows(e, file), (e) => this.without(e));
-    for (const n of [this.src, this.file]) if (n) await this.app.storage.trashFile(this.page, n).catch(() => {});
+    for (const n of [this.src, file]) if (n) await this.app.storage.trashFile(this.page, n).then((i) => { gone.push([n, i.id]); }, () => {});
+    if (tab) this.untilShown(tab, file, gone);
+  }
+  private async refill() {
+    const store = this.app.storage, file = this.file!, s = this.full ?? (await this.lastFull());
+    // It is on the disk as it was, or somebody else changed it meanwhile: never write over that.
+    if (!s || s === this.scene || (await readText(store, this.page, file)) !== this.disk) return;
+    const text = this.kind.write(s);
+    await store.writeFile(this.page, file, text, true);
+    this.now = s;
+    const look = kindFor(file)?.look, blob = look ? (await look(this.app, this.page, text)).picture : await this.picture();
+    if (blob) this.src = (await store.writeFile(this.page, this.src ?? this.pictureName(), new Uint8Array(await blob.arrayBuffer()), true)).name;
+  }
+  /** It was empty already when it was opened: the last of its earlier versions with something in it. */
+  private async lastFull(): Promise<T | null> {
+    const store = this.app.storage;
+    for (const v of await store.fileHistory(this.page, this.file!)) {
+      const { drawing } = this.kind.read(await store.fileHistoryRead(this.page, this.file!, v.id));
+      if (!this.kind.isEmpty(drawing)) return drawing;
+    }
+    return null;
+  }
+  /** Ctrl+Z on the page shows the drawing again. Then its files come back from the trash. */
+  private untilShown(tab: Tab, file: string, gone: [name: string, id: string][]) {
+    const ed = editorOf(tab);
+    if (!isRich(ed) || ed.editor.isDestroyed) return;
+    const { editor } = ed, store = this.app.storage, look = (e?: { transaction: { docChanged: boolean } }) => {
+      if (e && !e.transaction.docChanged) return;
+      let on = false;
+      editor.state.doc.descendants((n) => { on ||= n.type.name === 'embed' && this.shows(n.attrs as Embed, file); return !on && !n.isTextblock; });
+      if (!on) return;
+      editor.off('transaction', look);
+      void (async () => {
+        const there = new Set((await store.files(tab.session.ref)).map((f) => f.name));
+        // The drawing also comes back when its picture can't: a new one is made of it.
+        const bad = (await Promise.allSettled(gone.filter(([n]) => !there.has(n)).map(([, id]) => store.trashRestore(id)))).find((r) => r.status === 'rejected');
+        if (this.src) refresh(this.src);
+        if (bad) throw bad.reason;
+      })().catch((e) => this.app.tell(this.app.words(e), { tone: 'bad' }));
+    };
+    editor.on('transaction', look);
+    look(); // somebody was quick
   }
 }

@@ -12,6 +12,7 @@ export interface Source extends DrawingSource<Scene> { /** Model files to begin 
 const KIND: DrawingKind<Scene> = {
   type: 'scene', file: DRAWING, picture: PICTURE, called: '3D drawing', empty: EMPTY,
   isEmpty: (s) => !s.things.length,
+  much: (s) => s.things.length,
   unseen: (s) => !seenPoints(s).length,
   read: (text) => { const { scene, ...r } = readScene(text); return { ...r, drawing: scene }; },
   write: writeScene,

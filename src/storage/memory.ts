@@ -7,11 +7,16 @@ import type { AddFileOptions, FileInfo, NotebookNode, PageDoc, PageKind, PageMet
 import { StoreError } from './types';
 
 interface Node { ref: Ref; title: string; color: string | null; order: number; page?: Page }
-interface Page { kind: PageKind; id: string | null; text: string; created: number; modified: number; files: Map<string, Uint8Array>; past: { id: string; at: number; text: string; format: 'txt' | 'md' }[]; /** Earlier versions of its drawings. */ drawn?: Map<string, { id: string; at: number; text: string }[]> }
-interface Bin { item: TrashItem; nodes: Node[]; file?: Uint8Array; /** For a file: the id of its page. */ page?: string | null }
-/** More than a third went at once. */
-/** The same rule as lost_a_part in transfer.rs. */
-const lostAPart = (old: string, now: string) => { const none = (t: string) => /"(things|strokes)": \[\]/.test(t.slice(-4000)); return (old.length > now.length + 40 && now.length * 5 < old.length * 4) || (none(now) && !none(old)); };
+interface Page { kind: PageKind; id: string | null; text: string; created: number; modified: number; files: Map<string, Uint8Array>; past: { id: string; at: number; text: string; format: 'txt' | 'md' }[]; /** Earlier versions of its drawings. */ drawn?: Map<string, Past> }
+type Past = { id: string; at: number; text: string }[];
+interface Bin { item: TrashItem; nodes: Node[]; file?: Uint8Array; /** For a file: the id of its page. */ page?: string | null; /** For a drawing: its earlier versions. */ past?: Past }
+/** The same rules as in history.rs, transfer.rs and store.rs: nothing is in it; a fifth of a drawing went, or a third of a page, or all. */
+const blank = (t: string) => /"(things|strokes)": \[\]/.test(t.slice(-4000)) || !t.trim();
+const wiped = (old: string, now: string) => blank(now) && !blank(old);
+const lostAPart = (old: string, now: string) => (old.length > now.length + 40 && now.length * 5 < old.length * 4) || wiped(old, now);
+const muchLess = (old: string, now: string) => (old.length > now.length + 200 && now.length * 3 < old.length * 2) || wiped(old, now);
+/** What is left after a wipe is kept too, before something else takes its place. */
+const afterLoss = (last: string, now: string) => (last.length > now.length + 200 && now.length * 2 < last.length) || wiped(last, now);
 
 /** Notes that live in memory. Behaves like the real folder; used by unit tests and `npm run dev`. */
 export class MemoryStorage implements Storage {
@@ -126,7 +131,7 @@ export class MemoryStorage implements Storage {
     if (text === p.text) return { rev, at: p.modified, changed: false };
     if (base !== null && base !== rev) throw new StoreError('conflict', 'This page was changed outside the app.', { text: p.text, rev });
     const last = p.past[0];
-    if (p.text && (keep || !last || p.modified - last.at >= 300_000 || Date.now() - p.modified >= 300_000)) {
+    if ((p.text || last) && p.text !== last?.text && (keep || !last || p.modified - last.at >= 300_000 || Date.now() - p.modified >= 300_000 || muchLess(p.text, text) || afterLoss(last.text, p.text))) {
       p.past.unshift({ id: `${this.uid()}.${p.kind === 'rich' ? 'md' : 'txt'}`, at: p.modified, text: p.text, format: p.kind === 'rich' ? 'md' : 'txt' });
     }
     p.text = text;
@@ -182,8 +187,10 @@ export class MemoryStorage implements Storage {
   async trashFile(page: Ref, name: string) {
     const file = this.file(page, name), id = this.uid();
     const item: TrashItem = { id, title: name, kind: 'file', from: `${page}/files/${name}`, at: Date.now() };
-    this.rich(page).files.delete(name);
-    this.bin.set(id, { item, nodes: [], file, page: await this.ensureId(page) });
+    const p = this.rich(page), past = p.drawn?.get(name);
+    p.files.delete(name);
+    p.drawn?.delete(name);
+    this.bin.set(id, { item, nodes: [], file, page: await this.ensureId(page), past });
     return item;
   }
   async trashList() { return [...this.bin.values()].map((b) => b.item).reverse(); }
@@ -206,7 +213,8 @@ export class MemoryStorage implements Storage {
       const page = [...this.nodes.values()].find((n) => n.page?.id === b.page && n.page!.kind === 'rich');
       const away = [...this.bin.values()].find((x) => x.nodes.some((n) => n.page?.id === b.page));
       if (!page) throw new StoreError('notFound', away ? `The page this file belongs to is in the trash too. Put back “${away.item.title}” first.` : 'The page this file belongs to is gone. The file stays in the trash.');
-      this.store(page.ref, lastOf(from), b.file, false);
+      const name = this.store(page.ref, lastOf(from), b.file, false, true).name;
+      if (b.past) (page.page!.drawn ??= new Map()).set(name, [...b.past, ...(page.page!.drawn.get(name) ?? [])].sort((x, y) => y.at - x.at));
       this.bin.delete(id);
       return page.ref;
     }
@@ -290,15 +298,28 @@ export class MemoryStorage implements Storage {
     return { text: v.text, format: v.format };
   }
 
-  async fileHistory(page: Ref, name: string): Promise<Version[]> { return (this.rich(page).drawn?.get(name) ?? []).map((v) => ({ id: v.id, at: v.at, size: v.text.length })); }
+  /** What this page has in the trash, the last one first. */
+  private thrown(page: Ref) { const { id } = this.rich(page); return [...this.bin.values()].reverse().filter((b) => b.file && b.page === id && kindOf(b.item.title) === 'drawing'); }
+  async goneDrawings(page: Ref) {
+    const p = this.rich(page), all = new Map([...(p.drawn?.keys() ?? [])].map((n): [string, string | null] => [n, null]));
+    for (const { item } of this.thrown(page).reverse()) all.set(item.title, item.id);
+    return [...all].filter(([n]) => !p.files.has(n)).map(([name, trash]) => ({ name, trash })).sort((a, b) => (a.name < b.name ? -1 : 1));
+  }
+  /** The earlier versions of a drawing: with the page, or in the trash together with the drawing. */
+  private drawnPast(page: Ref, name: string): Past {
+    const p = this.rich(page);
+    return p.drawn?.get(name) ?? (p.files.has(name) ? null : this.thrown(page).find((b) => b.item.title === name && b.past)?.past) ?? [];
+  }
+  async fileHistory(page: Ref, name: string): Promise<Version[]> { return this.drawnPast(page, name).map((v) => ({ id: v.id, at: v.at, size: v.text.length })); }
   async fileHistoryRead(page: Ref, name: string, id: string) {
-    const v = this.rich(page).drawn?.get(name)?.find((x) => x.id === id);
+    const v = this.drawnPast(page, name).find((x) => x.id === id);
     if (!v) throw new StoreError('notFound', 'That file is no longer there.');
     return v.text;
   }
   async fileRestore(page: Ref, name: string, id: string) {
-    const text = await this.fileHistoryRead(page, name, id), p = this.rich(page), old = p.files.get(name), past = p.drawn!.get(name)!, was = `${this.uid()}.json`;
-    if (old) p.drawn!.set(name, [{ id: was, at: Math.max(Date.now(), past[0].at + 1), text: new TextDecoder().decode(old) }, ...past]);
+    const text = await this.fileHistoryRead(page, name, id), p = this.rich(page), old = p.files.get(name), past = this.drawnPast(page, name), was = `${this.uid()}.json`;
+    for (const b of this.thrown(page)) if (b.past === past) b.past = undefined;
+    (p.drawn ??= new Map()).set(name, old ? [{ id: was, at: Math.max(Date.now(), past[0].at + 1), text: new TextDecoder().decode(old) }, ...past] : past);
     p.files.set(name, new TextEncoder().encode(text));
     return old ? was : null;
   }
@@ -329,7 +350,7 @@ export class MemoryStorage implements Storage {
     if (!this.urls.has(bytes)) this.urls.set(bytes, URL.createObjectURL(new Blob([bytes as BlobPart], { type: this.info(name, 0).mime })));
     return this.urls.get(bytes)!;
   }
-  private store(page: Ref, name: string, bytes: Uint8Array, replace: boolean) {
+  private store(page: Ref, name: string, bytes: Uint8Array, replace: boolean, back = false) {
     const p = this.rich(page), base = name.split(/[/\\]/).pop()!;
     this.info(base, 0);
     if (replace) {
@@ -337,14 +358,15 @@ export class MemoryStorage implements Storage {
       const old = p.files.get(name);
       if (old && kindOf(name) === 'drawing') {
         const past = p.drawn?.get(name) ?? [], now = Date.now(), was = new TextDecoder().decode(old);
-        if (!past.length || now - past[0].at >= 300_000 || lostAPart(was, new TextDecoder().decode(bytes))) (p.drawn ??= new Map()).set(name, [{ id: `${this.uid()}.json`, at: now, text: was }, ...past]);
+        if (past[0]?.text !== was && (!past.length || now - past[0].at >= 300_000 || lostAPart(was, new TextDecoder().decode(bytes)) || afterLoss(past[0].text, was))) (p.drawn ??= new Map()).set(name, [{ id: `${this.uid()}.json`, at: now, text: was }, ...past]);
       }
       p.files.set(name, bytes);
       return this.info(name, bytes.length);
     }
     const [stem, ext] = [cleanName(splitExt(base)[0]), splitExt(base)[1].toLowerCase()];
     let file = stem + ext;
-    for (let i = 2; p.files.has(file); i++) file = `${stem} (${i})${ext}`;
+    // Something new never gets the name of a drawing whose earlier versions are still here.
+    for (let i = 2; p.files.has(file) || (!back && p.drawn?.has(file)); i++) file = `${stem} (${i})${ext}`;
     p.files.set(file, bytes);
     return this.info(file, bytes.length);
   }

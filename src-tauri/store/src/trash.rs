@@ -41,8 +41,8 @@ fn origin(p: &Path, patience: u64) -> Result<Option<Origin>> {
     }
 }
 
-/// The earlier versions of a plain page lie beside it, as `<name>.history`. A page can be called that, too.
-fn past(p: &Path) -> Option<PathBuf> {
+/// The earlier versions of a plain page or a drawing lie beside it, as `<name>.history`. A page can be called that, too.
+pub(crate) fn past(p: &Path) -> Option<PathBuf> {
     let h = with(p, HISTORY);
     (!p.is_dir() && h.is_dir() && !with(&h, ORIGIN).exists() && !is_page(&h)).then_some(h)
 }
@@ -231,7 +231,49 @@ impl Store {
             let _ = fs::remove_file(with(&to, ORIGIN));
             return Err(e.into());
         }
+        history::merge(&self.past_of(page, name)?, &with(&to, HISTORY));
         self.describe_trash(&to)
+    }
+
+    /// The notes about files of pages with such names, as (note, name of the file, the file in the trash), the last
+    /// deleted first.
+    fn files_in_trash(&self, such: impl Fn(&str) -> bool) -> Vec<(Origin, String, PathBuf)> {
+        let mut v = vec![];
+        for e in fs::read_dir(self.bin()).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let Some(p) = name.strip_suffix(ORIGIN).filter(|id| such(id)).map(|id| self.bin().join(id)).filter(|p| p.is_file()) else { continue };
+            let Ok(Some(o)) = origin(&p, files::SHORT) else { continue };
+            if let Some((_, file)) = file_in(&o.from).map(|(a, b)| (a.to_string(), b.to_string())) {
+                v.push((o, file, p));
+            }
+        }
+        v.sort_by(|a, b| b.2.cmp(&a.2));
+        v
+    }
+
+    /// The drawings of this page that are in the trash, as (name, the file there), the last deleted first.
+    pub(crate) fn drawings_in_trash(&self, page: &str) -> Vec<(String, PathBuf)> {
+        let id = self.dir_of(parent_of(page)).ok().and_then(|d| meta::load(&d).ids.get(last_of(page)).cloned()).or_else(|| self.id_from_trash(page));
+        let here = |o: &Origin| if o.page.is_some() { o.page == id } else { file_in(&o.from).is_some_and(|f| f.0 == page) };
+        self.files_in_trash(|n| kinds::of(n).is_some_and(|k| k.0 == "drawing")).into_iter().filter(|(o, ..)| here(o)).map(|(_, name, p)| (name, p)).collect()
+    }
+
+    /// The list that knew the id of the page at `page` is gone or damaged. What was deleted from that page knows it
+    /// still. Not when another page has that id, here or in the trash.
+    pub(crate) fn id_from_trash(&self, page: &str) -> Option<String> {
+        let ids: Vec<String> = self.files_in_trash(|_| true).into_iter().filter(|(o, ..)| file_in(&o.from).is_some_and(|f| f.0 == page)).filter_map(|(o, ..)| o.page).collect();
+        ids.into_iter().find(|id| self.page_with(id, page).is_none() && !self.trash_has(id))
+    }
+
+    /// Is the page with this id in the trash, by itself or in its section or notebook?
+    fn trash_has(&self, id: &str) -> bool {
+        let bin = self.bin();
+        let knows = |d: &Path| meta::load(d).ids.values().any(|i| i == id);
+        fs::read_dir(&bin).into_iter().flatten().flatten().any(|e| {
+            let p = e.path();
+            let own = || origin(&p, files::SHORT).ok().flatten().is_some_and(|o| o.card.id.as_deref() == Some(id));
+            own() || (p.is_dir() && !is_page(&p) && (knows(&p) || dirs(&p).iter().any(|s| knows(&p.join(s)))))
+        })
     }
 
     fn describe_trash(&self, p: &Path) -> Result<TrashItem> {
@@ -372,14 +414,22 @@ impl Store {
     fn restore_file(&self, p: &Path, from: &str, id: Option<String>) -> Result<String> {
         let (old, name) = file_in(from).ok_or_else(|| self.no_page(None, from))?;
         let page = match &id {
-            Some(id) => self.page_with(id, old), // never another page that has the old name now
+            Some(id) => match self.page_with(id, old) {
+                // Never another page that has the old name now. One without an id gets it back, when nobody else has it.
+                None if self.page_path(old).is_ok() => (self.ensure_id(old)? == *id).then(|| old.to_string()),
+                found => found,
+            },
             None => Some(old.to_string()),
         };
         let page = page.ok_or_else(|| self.no_page(id.as_deref(), old))?;
         let dir = self.page_path(&page).ok().filter(|d| d.is_dir()).ok_or_else(|| self.no_page(id.as_deref(), old))?.join(FILES_DIR);
         fs::create_dir_all(&dir)?;
         let (stem, ext) = split_ext(name);
-        files::rename_retry(p, &dir.join(free_name(&dir, stem, ext, None)))?;
+        let (free, versions) = (free_name(&dir, stem, ext, None), past(p));
+        files::rename_retry(p, &dir.join(&free))?;
+        if let Some(h) = versions {
+            history::merge(&h, &self.past_of(&page, &free)?);
+        }
         let _ = fs::remove_file(with(p, ORIGIN));
         Ok(page)
     }

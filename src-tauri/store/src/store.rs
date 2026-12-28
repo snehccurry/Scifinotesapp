@@ -429,8 +429,10 @@ impl Store {
             return Err(conflict(now, rev));
         }
         let page = self.page_path(r)?;
-        if !old.is_empty() {
-            history::keep(&f, &history::dir_for(&page, page.is_file()), keep || !shape.utf8 || much_less(now.len(), fresh.len()))?;
+        let past = history::dir_for(&page, page.is_file());
+        // An empty page is no first version, but after others it says that they were wiped.
+        if !old.is_empty() || !history::list(&past).is_empty() {
+            history::keep(&f, &past, keep || !shape.utf8 || much_less(&now, &fresh))?;
         }
         let bytes = files::encode(&fresh, files::Shape { utf8: true, ..shape });
         files::write_checked(&f, &bytes, None, || {
@@ -596,7 +598,7 @@ impl Store {
         if let Some(id) = m.ids.get(last_of(r)) {
             return Ok(id.clone());
         }
-        let id = files::unique();
+        let id = self.id_from_trash(r).unwrap_or_else(files::unique);
         m.ids.insert(last_of(r).into(), id.clone());
         meta::save(&dir, &mut m)?;
         Ok(id)
@@ -664,10 +666,11 @@ impl Store {
     }
 }
 
-/// More than a third of a page went in one save: select all and one key is enough. Keep what was there, even if
-/// a version was kept a minute ago.
-pub(crate) fn much_less(before: usize, after: usize) -> bool {
-    before > after + 200 && after * 3 < before * 2
+/// More than a third of a page went in one save, or every word of a small one: select all and one key is enough. Keep
+/// what was there, even if a version was kept a minute ago.
+fn much_less(before: &str, after: &str) -> bool {
+    let (was, is) = (before.len(), after.len());
+    (was > is + 200 && is * 3 < was * 2) || (after.trim().is_empty() && !before.trim().is_empty())
 }
 
 /// Copy a file or a folder. Hidden names (history, temporary files) stay behind unless the folder itself is one.

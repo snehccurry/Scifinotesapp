@@ -26,6 +26,8 @@ export interface PageDoc extends PageMeta {
 }
 export interface Saved { rev: string; at: number; changed: boolean }
 export interface Moved { from: Ref; to: Ref }
+/** A drawing that a page has no more. `trash` is its id in the trash, when it is there. */
+export interface GoneDrawing { name: string; trash: string | null }
 /** `file` is one picture, video or sound of a page; then `from` is `<page>/files/<name>`. */
 export interface TrashItem { id: string; title: string; kind: 'notebook' | 'section' | 'page' | 'file'; from: string; at: number }
 /** What is inside something in the trash. */
@@ -112,7 +114,7 @@ export interface Storage {
   setColor(ref: Ref, color: string | null): Promise<void>;
 
   trash(ref: Ref): Promise<TrashItem>;
-  /** One of a page's files. The words of the page are not changed. */
+  /** One of a page's files. The words of the page are not changed. The earlier versions of a drawing go along, and come back with it. */
   trashFile(page: Ref, name: string): Promise<TrashItem>;
   trashList(): Promise<TrashItem[]>;
   /** Look at something in the trash without bringing it back. */
@@ -131,11 +133,16 @@ export interface Storage {
   history(page: Ref): Promise<Version[]>;
   historyRead(page: Ref, id: string): Promise<VersionText>;
 
-  /** The earlier versions of a drawing on this page, newest first. Its file may be gone from the page. */
+  /** The drawings this page had and has no more: their earlier versions are still here, or they are in the trash. By name. */
+  goneDrawings(page: Ref): Promise<GoneDrawing[]>;
+  /** The earlier versions of a drawing of this page, newest first. The drawing may be gone from the page, or in the trash. */
   fileHistory(page: Ref, name: string): Promise<Version[]>;
   /** One of them, as the text of the drawing. */
   fileHistoryRead(page: Ref, name: string, id: string): Promise<string>;
-  /** Bring one back. What is there now is kept as a version first: gives its id, or null when there was nothing. */
+  /**
+   * Bring one back, and the other versions with it. What is there now is kept as a version first: gives its id, or null
+   * when there was nothing. When the drawing itself is in the trash, it stays there.
+   */
   fileRestore(page: Ref, name: string, id: string): Promise<string | null>;
 
   files(page: Ref): Promise<FileInfo[]>;

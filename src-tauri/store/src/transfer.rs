@@ -8,6 +8,7 @@ use crate::kinds;
 use crate::names::*;
 use crate::store::{Store, FILES_DIR};
 use crate::time;
+use crate::trash;
 use serde::Serialize;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom};
@@ -47,14 +48,16 @@ fn wanted(name: &str) -> Result<(String, String)> {
     Ok((clean_name(stem), ext.to_ascii_lowercase()))
 }
 
-/// A fifth of a drawing went in one save, or everything in it. What was there stays, however new it is. Small drawings
-/// are mostly made of what is around their lines and things, so an empty one is known by its words and not by its size.
+/// A drawing that a page has no more, and its id in the trash when it is there.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct GoneDrawing {
+    pub name: String,
+    pub trash: Option<String>,
+}
+
+/// A fifth of a drawing went in one save, or everything in it. What was there stays, however new it is.
 fn lost_a_part(old: &[u8], new: &[u8]) -> bool {
-    let empty = |b: &[u8]| {
-        let end = String::from_utf8_lossy(&b[b.len().saturating_sub(4000)..]).to_string();
-        ["\"things\": []", "\"strokes\": []"].iter().any(|x| end.contains(x))
-    };
-    (old.len() > new.len() + 40 && new.len() * 5 < old.len() * 4) || (empty(new) && !empty(old))
+    (old.len() > new.len() + 40 && new.len() * 5 < old.len() * 4) || (history::blank(new) && !history::blank(old))
 }
 
 impl Store {
@@ -116,7 +119,7 @@ impl Store {
             name.to_string()
         } else {
             let (stem, ext) = wanted(name)?;
-            free_name(&dir, &stem, &ext, None)
+            self.free_file(page, &dir, &stem, &ext)?
         };
         fs::create_dir_all(&dir)?;
         let p = dir.join(&file);
@@ -133,14 +136,49 @@ impl Store {
     }
 
     /// Where the earlier versions of one of a page's drawings are.
-    fn past_of(&self, page: &str, name: &str) -> Result<PathBuf> {
+    pub(crate) fn past_of(&self, page: &str, name: &str) -> Result<PathBuf> {
         check_file_name(name)?;
         Ok(self.page_path(page)?.join(history::DIR).join(FILES_DIR).join(name))
     }
 
+    /// The same, or in the trash, where they are together with the drawing.
+    fn past_now(&self, page: &str, name: &str) -> Result<PathBuf> {
+        let own = self.past_of(page, name)?;
+        if own.is_dir() || self.file_path(page, name).is_ok() {
+            return Ok(own);
+        }
+        Ok(self.drawings_in_trash(page).into_iter().filter(|d| d.0 == name).find_map(|d| trash::past(&d.1)).unwrap_or(own))
+    }
+
+    /// A free name for something new. Never that of a drawing whose earlier versions are still here: they are not its own.
+    fn free_file(&self, page: &str, dir: &Path, stem: &str, ext: &str) -> Result<String> {
+        let mut n = 1;
+        loop {
+            let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem} ({n}){ext}") };
+            if dir.join(&name).symlink_metadata().is_err() && !self.past_of(page, &name)?.exists() {
+                return Ok(name);
+            }
+            n += 1;
+        }
+    }
+
+    /// Drawings this page had and has no more: their earlier versions are still here, or they are in the trash.
+    pub fn gone_drawings(&self, page: &str) -> Result<Vec<GoneDrawing>> {
+        let files = self.files_dir(page)?;
+        let past = self.page_path(page)?.join(history::DIR).join(FILES_DIR);
+        let mut v: Vec<GoneDrawing> = self.drawings_in_trash(page).into_iter().map(|(name, p)| GoneDrawing { name, trash: Some(p.file_name().unwrap_or_default().to_string_lossy().into()) }).collect();
+        for e in fs::read_dir(&past).into_iter().flatten().flatten().filter(|e| !history::list(&e.path()).is_empty()) {
+            v.extend(e.file_name().into_string().ok().filter(|n| check_file_name(n).is_ok()).map(|name| GoneDrawing { name, trash: None }));
+        }
+        v.retain(|d| !files.join(&d.name).exists());
+        v.sort_by(|a, b| a.name.cmp(&b.name)); // of the same name the one that was deleted last
+        v.dedup_by(|b, a| a.name == b.name);
+        Ok(v)
+    }
+
     /// The earlier versions of a drawing, newest first. The drawing itself may be gone from the page.
     pub fn file_history(&self, page: &str, name: &str) -> Result<Vec<Version>> {
-        Ok(history::list(&self.past_of(page, name)?))
+        Ok(history::list(&self.past_now(page, name)?))
     }
 
     /// One of them, as text. Drawings are text.
@@ -149,7 +187,7 @@ impl Store {
             return Err(StoreError::bad("That is not a saved version."));
         }
         check_file_name(id)?;
-        Ok(files::decode(&files::read_patient(&self.past_of(page, name)?.join(id), files::LONG)?).0)
+        Ok(files::decode(&files::read_patient(&self.past_now(page, name)?.join(id), files::LONG)?).0)
     }
 
     /// Bring one of them back. What is there now becomes a version first, whatever its age. Gives the id of that one,
@@ -158,6 +196,11 @@ impl Store {
         let old = self.file_history_read(page, name, id)?;
         let _one = self.hold();
         let (p, past) = (self.files_dir(page)?.join(name), self.past_of(page, name)?);
+        // They were in the trash with the drawing. It stays there; they belong to what is on the page now.
+        let away = self.past_now(page, name)?;
+        if away != past {
+            history::merge(&away, &past);
+        }
         let was = match files::read_patient(&p, files::LONG) {
             Ok(_) => {
                 history::keep(&p, &past, true)?;
@@ -257,7 +300,7 @@ impl Store {
         OpenOptions::new().append(true).open(&p)?.sync_all()?;
         let dir = self.files_dir(&i.page)?;
         let (stem, ext) = split_ext(&i.name);
-        let name = free_name(&dir, stem, ext, None);
+        let name = self.free_file(&i.page, &dir, stem, ext)?;
         files::rename_retry(&p, &dir.join(&name))?;
         let page = i.page.clone();
         self.imports.remove(id);

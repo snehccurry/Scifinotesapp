@@ -1,6 +1,6 @@
 // Earlier versions of a page and of its drawings: look at one, see what changed since, and bring it back.
 import { signal } from '@preact/signals';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon } from '../../app/Icon';
 import { editorOf } from '../../app/PageView';
 import { Preview } from '../../app/Preview';
@@ -14,7 +14,7 @@ import { clock, dayOf } from '../../core/say';
 import { plainToMarkdown } from '../../format/markdown';
 import type { Ref, Version, VersionText } from '../../storage/types';
 import { kindFor } from '../media/files';
-import { bringBack, drawingsIn, lookAt, type PastDrawing } from '../media/versions';
+import { bringBack, drawingsOf, fetchBack, lookAt, type PastDrawing } from '../media/versions';
 
 const of = signal<{ page: Ref; file: string | null } | null>(null);
 /** `file`: one of the page's drawings instead of its words. */
@@ -32,6 +32,7 @@ export async function restore(app: App, tab: Tab, version: VersionText, title = 
   session.edit(() => ed?.text() ?? text);
   await session.flush(true);
   if (session.dirty) return; // the page says why
+  if (session.kind === 'rich') await fetchBack(app, session.ref, session.text).catch((e) => app.tell(app.words(e), { tone: 'bad' }));
   app.tell(title, { action: { label: 'Undo', run: () => void restore(app, tab, was, 'As it was before.') } });
 }
 
@@ -43,10 +44,12 @@ function HistoryPanel({ app }: { app: App }) {
   const [file, setFile] = useState(first), [at, setAt] = useState<Shown | null>(null), [now, setNow] = useState<string | null>(null), [bad, setBad] = useState(''), [drawings, setDrawings] = useState<PastDrawing[]>([]);
   const [text, setText] = useState<VersionText | null>(null), [view, setView] = useState<'page' | 'changes'>('page'), [look, setLook] = useState<{ key: string; url: string; empty: boolean } | null>(null);
   const tab = app.tabs.value.find((t) => t.session.ref === page);
+  const picked = useRef(false); // somebody chose the version that is shown
   const fail = (e: unknown) => setBad(app.words(e));
-  useEffect(() => { void app.storage.files(page).then((l) => setDrawings(drawingsIn(l)), () => {}); }, [page]);
+  useEffect(() => { void drawingsOf(app, page).then(setDrawings, () => {}); }, [page]);
   useEffect(() => {
     let on = true;
+    picked.current = false;
     void (async () => {
       let present: VersionText | null = null, list: Version[];
       if (file) list = await app.storage.fileHistory(page, file);
@@ -70,6 +73,9 @@ function HistoryPanel({ app }: { app: App }) {
     // Going through the list with the arrow keys must not draw every one of them.
     const t = file ? setTimeout(() => void app.storage.fileHistoryRead(page, file, shown).then((x) => (on ? lookAt(app, page, file, x) : null)).then((l) => {
       if (!l || !on) return;
+      // A drawing that was wiped begins with the last version that has something in it.
+      const older = l.empty && !picked.current ? at!.list[at!.list.findIndex((v) => v.id === shown) + 1] : undefined;
+      if (older) return setNow(older.id);
       setLook({ key: shown, url: (url = URL.createObjectURL(l.picture)), empty: l.empty });
       setBad('');
     }).catch((e) => { if (on) fail(e); }), 90) : undefined;
@@ -90,7 +96,7 @@ function HistoryPanel({ app }: { app: App }) {
   if (!at && !bad) return null;
   const drawing = drawings.find((d) => d.file === file);
   return (
-    <SplitDialog title={`History of “${app.titleOf(page)}”`} onClose={close} now={now} onPick={setNow} onEnter={() => void back()}
+    <SplitDialog title={`History of “${app.titleOf(page)}”`} onClose={close} now={now} onPick={(id) => { picked.current = true; setNow(id); }} onEnter={() => void back()}
       top={(drawings.length > 0 || file) && (
         <div class="split-top" role="group" aria-label="History of">
           {[{ file: null, title: 'Words of the page', what: '' }, ...drawings].map((d) => <button key={d.file ?? ''} type="button" class={`chip${d.file === file ? ' is-on' : ''}`} aria-pressed={d.file === file} title={d.what || undefined} onClick={() => setFile(d.file)}>{d.file && <Icon name={kindFor(d.file)?.icon ?? 'cube'} size={12} />}<span>{d.title}</span></button>)}

@@ -41,6 +41,8 @@ function TrashPanel({ app }: { app: App }) {
     return () => { on = false; };
   }, [now]);
   const seen = look && look.id === now ? look.look : null;
+  /** It is not in the trash any more, so the message with its Undo goes as well. */
+  const hush = (id: string) => app.toasts.value.filter((t) => t.about === id).forEach((t) => app.hush(t.id));
   /** One thing at a time; the list then stands on the one below. */
   const act = async (work: () => Promise<{ text: string; open?: Ref } | null>) => {
     if (busy) return;
@@ -57,6 +59,7 @@ function TrashPanel({ app }: { app: App }) {
   };
   const back = () => item && void act(async () => {
     const r = await app.storage.trashRestore(item.id);
+    hush(item.id);
     await app.reload();
     app.host.announce({ kind: 'changed' });
     return { text: item.kind === 'file' ? `“${item.title}” is back in the files of “${app.titleOf(r)}”.` : `“${app.titleOf(r)}” is back${depthOf(r) > 1 ? ` in ${app.titleOf(parentOf(r))}` : ''}.`, open: r };
@@ -65,13 +68,14 @@ function TrashPanel({ app }: { app: App }) {
     const what = seen && item.kind !== 'file' && (seen.files || seen.pageCount) ? `With it ${seen.files + seen.pageCount === 1 ? 'goes' : 'go'} ${[seen.pageCount ? count(seen.pageCount, 'page') : '', seen.files ? count(seen.files, 'file') : ''].filter(Boolean).join(' and ')}.` : '';
     if (!(await app.ask({ title: `Delete “${item.title}” for good?`, text: `${what} This can’t be undone.`.trim(), yes: 'Delete for good', danger: true }))) return null;
     await app.storage.trashDelete(item.id);
+    hush(item.id);
     return { text: `“${item.title}” is deleted.` };
   });
   const empty = () => void act(async () => {
     const all = items!;
     if (!(await app.ask({ title: 'Empty the trash?', text: `${all.length === 1 ? 'The one thing in it is' : `All ${all.length} things in it are`} deleted for good. This can’t be undone.`, yes: 'Empty the trash', danger: true }))) return null;
     const stuck: string[] = [];
-    for (const i of all) await app.storage.trashDelete(i.id).catch(() => { stuck.push(i.title); });
+    for (const i of all) await app.storage.trashDelete(i.id).then(() => hush(i.id), () => { stuck.push(i.title); });
     if (stuck.length) throw new Error(`${count(stuck.length, 'thing')} could not be deleted. Something else may be using “${stuck[0]}”.`);
     return { text: 'The trash is empty.' };
   });

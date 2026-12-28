@@ -57,6 +57,7 @@ export class TauriStorage implements Storage {
   backlinks(page: Ref) { return this.call('backlinks', { page }); }
   history(page: Ref) { return this.call('history', { page }); }
   historyRead(page: Ref, id: string) { return this.call('history_read', { page, id }); }
+  goneDrawings(page: Ref) { return this.call('gone_drawings', { page }); }
   fileHistory(page: Ref, name: string) { return this.call('file_history', { page, name }); }
   fileHistoryRead(page: Ref, name: string, id: string) { return this.call('file_history_read', { page, name, id }); }
   fileRestore(page: Ref, name: string, id: string) { return this.call('file_restore', { page, name, id }); }

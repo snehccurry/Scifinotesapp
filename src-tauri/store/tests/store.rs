@@ -515,3 +515,138 @@ fn a_page_called_history_is_in_the_trash_like_any_other() {
     assert_eq!(s.trash_restore(&ids[2]).unwrap(), "Physics/Waves/Doppler effect.txt");
     assert_eq!(s.history("Physics/Waves/Doppler effect.txt").unwrap().len(), 1);
 }
+
+#[test]
+fn a_small_page_that_was_wiped_is_kept_with_the_empty_one_after_it() {
+    let t = old_notes();
+    let s = t.open();
+    let r = "Physics/Waves/Doppler effect.txt";
+    for words in ["pitch rises", "", "sirens"] {
+        s.save_page(r, words, None, false).unwrap();
+    }
+    let past = |s: &Store| s.history(r).unwrap().iter().map(|v| s.history_read(r, &v.id).unwrap().text).collect::<Vec<_>>();
+    assert_eq!(past(&s), ["", "pitch rises", "pitch"], "the wiped words, and that they were wiped");
+    s.save_page(r, "sirens and trains", None, false).unwrap();
+    assert_eq!(past(&s).len(), 3, "typing on makes no version");
+    // A new page that is still empty has no past.
+    let p = s.create_page("Physics/Waves", "New", Kind::Plain, "").unwrap().r;
+    s.save_page(&p, "one", None, false).unwrap();
+    assert!(s.history(&p).unwrap().is_empty());
+}
+
+#[test]
+fn the_versions_of_a_drawing_go_to_the_trash_and_come_back_with_it() {
+    let t = Tmp::new("versions");
+    let mut s = t.open();
+    let nb = s.create_notebook("N").unwrap();
+    let sec = s.create_section(&nb, "S").unwrap();
+    let p = s.create_page(&sec, "P", Kind::Rich, "").unwrap().r;
+    let name = "Ink drawing.ink.json";
+    let past = |s: &Store, p: &str, n: &str| s.file_history(p, n).unwrap().iter().map(|v| s.file_history_read(p, n, &v.id).unwrap()).collect::<Vec<_>>();
+    for words in ["[1]", "[1, 2, 3, 4]", r#"{ "strokes": [] }"#] {
+        s.write_file(&p, name, words.as_bytes(), true).unwrap();
+    }
+    assert_eq!(past(&s, &p, name), ["[1, 2, 3, 4]", "[1]"]);
+    let gone = s.trash_file(&p, name).unwrap();
+    assert!(!t.has(&format!("{p}/.history/files/{name}")), "nothing is left for the next drawing of that name");
+    assert_eq!(s.trash_list().len(), 1, "the versions are no thing of their own");
+    let lost = |s: &Store, p: &str| s.gone_drawings(p).unwrap().into_iter().map(|d| (d.name, d.trash)).collect::<Vec<_>>();
+    assert_eq!((lost(&s, &p), past(&s, &p, name).len()), (vec![(name.to_string(), Some(gone.id.clone()))], 2));
+    // Also after the page got another name, and only on that page.
+    let p = s.rename(&p, "Q").unwrap().to;
+    let other = s.create_page(&sec, "P", Kind::Rich, "").unwrap().r;
+    assert_eq!((lost(&s, &p).len(), lost(&s, &other).len()), (1, 0));
+    assert!(s.file_history(&other, name).unwrap().is_empty());
+    // Nor when that page came from File Explorer and has no id yet.
+    fs::remove_dir_all(t.0.join(&other)).unwrap();
+    t.put("N/S/P/page.md", "not mine");
+    let list = t.read("N/S/.scifi.json");
+    assert!(list.contains("\"Q\"") && lost(&s, "N/S/P").is_empty(), "{list}");
+    s.write_file(&p, name, b"[7]", false).unwrap();
+    assert!(past(&s, &p, name).is_empty() && lost(&s, &p).is_empty(), "a new drawing has no past");
+    assert_eq!(s.trash_restore(&gone.id).unwrap(), p);
+    assert_eq!(past(&s, &p, "Ink drawing (2).ink.json"), ["[1, 2, 3, 4]", "[1]"]);
+    assert_eq!(t.read(&format!("{p}/files/{name}")), "[7]");
+    // Deleted for good, they go too.
+    let gone = s.trash_file(&p, "Ink drawing (2).ink.json").unwrap();
+    s.trash_delete(&gone.id).unwrap();
+    assert_eq!(fs::read_dir(t.0.join(".trash")).unwrap().count(), 0);
+
+    // The drawing was deleted in File Explorer, or by an earlier build that left the versions behind: the page still
+    // offers them, and a new drawing gets another name.
+    s.write_file(&p, name, b"[8]", true).unwrap();
+    fs::remove_file(t.0.join(&p).join("files").join(name)).unwrap();
+    assert_eq!((lost(&s, &p), past(&s, &p, name)), (vec![(name.to_string(), None)], vec!["[7]".to_string()]));
+    assert_eq!(s.write_file(&p, name, b"[9]", false).unwrap().name, "Ink drawing (2).ink.json");
+    let id = s.import_begin(&p, name).unwrap();
+    s.import_chunk(&id, 0, b"[10]").unwrap();
+    assert_eq!(s.import_finish(&id).unwrap().name, "Ink drawing (3).ink.json");
+    let v = s.file_history(&p, name).unwrap()[0].id.clone();
+    assert_eq!(s.file_restore(&p, name, &v).unwrap(), None);
+    assert_eq!(t.read(&format!("{p}/files/{name}")), "[7]");
+    // A whole page keeps them in its folder, as before.
+    let page = s.trash(&p).unwrap();
+    assert_eq!(past(&s, &s.trash_restore(&page.id).unwrap(), name), ["[7]"]);
+}
+
+#[test]
+fn a_file_goes_back_when_the_list_of_ids_is_gone_or_damaged() {
+    for damaged in [false, true] {
+        let t = Tmp::new("ids");
+        let s = t.open();
+        let nb = s.create_notebook("N").unwrap();
+        let sec = s.create_section(&nb, "S").unwrap();
+        let p = s.create_page(&sec, "Seaside", Kind::Rich, "words").unwrap();
+        for n in ["sea.png", "sand.png", "sun.png"] {
+            s.write_file(&p.r, n, n.as_bytes(), false).unwrap();
+        }
+        let (sea, sand) = (s.trash_file(&p.r, "sea.png").unwrap(), s.trash_file(&p.r, "sand.png").unwrap());
+        let list = t.0.join("N/S/.scifi.json");
+        let was = fs::read(&list).unwrap();
+        if damaged { fs::write(&list, &was[..40.min(was.len() / 2)]).unwrap() } else { fs::remove_file(&list).unwrap() }
+        // Deleting something more gives the page an id again: the one it had.
+        s.trash_file(&p.r, "sun.png").unwrap();
+        assert_eq!(s.ensure_id(&p.r).unwrap(), p.id.clone().unwrap());
+        fs::remove_file(&list).unwrap();
+        assert_eq!(s.trash_restore(&sea.id).unwrap(), p.r);
+        assert_eq!(t.read("N/S/Seaside/files/sea.png"), "sea.png");
+
+        // Its page is in the trash, and the list is gone again. A page without an id that lies there now is another one.
+        let page = s.trash(&p.r).unwrap();
+        fs::remove_file(&list).unwrap();
+        t.put("N/S/Seaside/page.md", "not the same page");
+        let e = s.trash_restore(&sand.id).unwrap_err().text().to_string();
+        assert_eq!(e, "The page this file belongs to is in the trash too. Put back “Seaside” first.");
+        assert!(!t.has("N/S/Seaside/files/sand.png"));
+        assert_ne!(s.ensure_id("N/S/Seaside").unwrap(), p.id.clone().unwrap());
+        // The same when a whole section with it is in the trash.
+        let back = s.trash_restore(&page.id).unwrap();
+        assert_eq!(back, "N/S/Seaside (2)");
+        assert_eq!(s.trash_restore(&sand.id).unwrap(), back);
+        let sand = s.trash_file(&back, "sand.png").unwrap();
+        s.trash("N/S").unwrap();
+        t.put("N/S/Seaside (2)/page.md", "not the same page either");
+        assert!(s.trash_restore(&sand.id).is_err());
+        assert!(!t.has("N/S/Seaside (2)/files/sand.png"));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_list_of_ids_that_is_in_use_is_not_a_missing_one() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let t = Tmp::new("busy-ids");
+    let mut s = t.open();
+    let nb = s.create_notebook("N").unwrap();
+    let sec = s.create_section(&nb, "S").unwrap();
+    let p = s.create_page(&sec, "Seaside", Kind::Rich, "words").unwrap().r;
+    s.write_file(&p, "sea.png", b"sea", false).unwrap();
+    let sea = s.trash_file(&p, "sea.png").unwrap();
+    s.rename(&p, "Better name").unwrap();
+    let new = s.create_page(&sec, "Seaside", Kind::Rich, "another page").unwrap().r;
+    let held = fs::OpenOptions::new().read(true).share_mode(0).open(t.0.join("N/S/.scifi.json")).unwrap();
+    assert!(s.trash_restore(&sea.id).is_err());
+    drop(held);
+    assert!(s.files(&new).unwrap().is_empty(), "not into the page that only has the old name");
+    assert_eq!(s.trash_restore(&sea.id).unwrap(), "N/S/Better name");
+}
