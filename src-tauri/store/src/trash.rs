@@ -76,6 +76,7 @@ impl Store {
     }
 
     pub fn trash(&self, r: &str) -> Result<TrashItem> {
+        let _one = self.hold();
         let from = self.path(r)?;
         if !from.exists() {
             return Err(StoreError::missing(format!("“{}” is no longer there.", last_of(r))));
@@ -101,7 +102,7 @@ impl Store {
             history::merge(&dir.join(history::DIR).join(&name), &with(&to, HISTORY));
         }
         if dir.join(meta::FILE).exists() {
-            meta::save(&dir, &mut m)?;
+            let _ = meta::save(&dir, &mut m); // the page has moved; an old line about it does no harm
         }
         self.describe_trash(&to)
     }
@@ -142,6 +143,7 @@ impl Store {
 
     /// Put something back where it was, making the notebook or section again if it is gone. Never replaces anything.
     pub fn trash_restore(&self, id: &str) -> Result<String> {
+        let _one = self.hold();
         let p = self.trashed(id)?;
         let item = self.describe_trash(&p)?;
         let name = if item.from.is_empty() { plain_title(id) } else { last_of(&item.from).to_string() };
@@ -162,7 +164,7 @@ impl Store {
             let mut m = meta::load(&dir);
             m.put(&free, o.card);
             if !m.is_empty() {
-                meta::save(&dir, &mut m)?;
+                let _ = meta::save(&dir, &mut m);
             }
         }
         let _ = fs::remove_file(with(&p, ORIGIN));
@@ -171,6 +173,7 @@ impl Store {
 
     /// Delete for good. The app asks first, every time.
     pub fn trash_delete(&self, id: &str) -> Result<()> {
+        let _one = self.hold();
         let p = self.trashed(id)?;
         if p.is_dir() { fs::remove_dir_all(&p)? } else { fs::remove_file(&p)? }
         let _ = fs::remove_file(with(&p, ORIGIN));

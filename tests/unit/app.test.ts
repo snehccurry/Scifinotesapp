@@ -6,6 +6,7 @@ import { commands, handleKey, registerCommands } from '../../src/core/commands';
 import { WebHost } from '../../src/core/host';
 import { fill } from '../../src/dev/sample';
 import { MemoryStorage } from '../../src/storage/memory';
+import { StoreError } from '../../src/storage/types';
 
 let s: MemoryStorage, host: WebHost, app: App;
 const SHM = 'Physics/Waves/Simple harmonic motion.txt', WAVE = 'Physics/Waves/Wave equation', DOP = 'Physics/Waves/Doppler effect.txt';
@@ -74,7 +75,7 @@ describe('changing notebooks', () => {
   });
   it('asks before a section goes, and does nothing on Cancel', async () => {
     const gone = app.remove('Physics/Waves');
-    expect(app.question.value?.text).toContain('4 pages');
+    expect(app.question.value?.text).toContain('5 pages');
     app.question.value!.answer(false);
     await gone;
     expect(app.sectionNode.value?.title).toBe('Waves');
@@ -84,11 +85,67 @@ describe('changing notebooks', () => {
     expect(t?.session.kind).toBe('rich');
     expect(app.wantTitle.value).toBe(t!.key);
   });
-  it('imports text files in any common encoding and skips others', async () => {
-    await app.importText([new File([new Uint8Array([99, 97, 102, 0xe9])], 'Old.txt'), new File(['# Hi'], 'New.md'), new File(['x'], 'run.exe')]);
-    const names = app.sectionNode.value!.pages.slice(-2);
-    expect(names.map((p) => [p.title, p.kind])).toEqual([['Old', 'plain'], ['New', 'rich']]);
-    expect((await s.readPage(names[0].ref)).text).toBe('café');
+  it('a page nobody can find any more keeps its words, and can be put back', async () => {
+    const t = app.active.value!;
+    await s.trash(SHM);
+    t.session.edit(() => 'typed after it was gone');
+    await t.session.flush();
+    expect(t.session.state.value.is).toBe('gone');
+    expect([...host.saved.values()][0]).toMatchObject({ page: SHM, text: 'typed after it was gone' });
+    await app.putBack(t);
+    expect(t.session.state.value.is).toBe('saved');
+    expect((await s.readPage(t.session.ref)).text).toBe('typed after it was gone');
+    await vi.waitFor(() => expect(host.saved.size).toBe(0));
+  });
+  it('a page that cannot be saved stays open when another one is opened', async () => {
+    s.failSaves = new StoreError('io', 'The disk is full.');
+    app.active.value!.session.edit(() => 'precious');
+    await app.openPage(WAVE);
+    expect(open()).toEqual([SHM, WAVE]);
+    const closing = app.closeTab(app.tabs.value[0].key);
+    await vi.waitFor(() => expect(app.question.value?.title).toContain('without saving'));
+    app.question.value!.answer(false);
+    await closing;
+    expect(open()).toEqual([SHM, WAVE]);
+    s.failSaves = null;
+    await app.closeTab(app.tabs.value[0].key);
+    expect(open()).toEqual([WAVE]);
+    expect((await s.readPage(SHM)).text).toBe('precious');
+  });
+  it('the window asks before it closes on words that cannot be saved, and keeps a copy', async () => {
+    s.failSaves = new StoreError('io', 'The disk is full.');
+    app.active.value!.session.edit(() => 'precious');
+    const first = app.finish();
+    await vi.waitFor(() => expect(app.question.value?.text).toContain('A copy is kept'));
+    app.question.value!.answer(false);
+    expect(await first).toBe(false);
+    const second = app.finish();
+    await vi.waitFor(() => expect(app.question.value).not.toBeNull());
+    app.question.value!.answer(true);
+    expect(await second).toBe(true);
+    expect([...host.saved.values()].map((r) => r.text)).toEqual(['precious']);
+  });
+  it('a plain page becomes one with room for pictures, and words typed meanwhile come along', async () => {
+    const t = app.active.value!, old = t.session;
+    const really = s.makeRich.bind(s);
+    s.makeRich = async (...a) => { old.edit(() => 'late'); return really(...a); };
+    const ref = await app.makeRich(t, (x) => `md:${x}`);
+    expect(ref).toBe('Physics/Waves/Simple harmonic motion');
+    expect(app.active.value).toMatchObject({ key: t.key });
+    await app.active.value!.session.flush();
+    expect((await s.readPage(ref!)).text).toBe('md:late');
+    expect((await s.trashList()).map((x) => x.from)).toEqual([SHM]);
+  });
+  it('follows links by id after both pages moved', async () => {
+    const dop = await app.withId(app.page(DOP)!), href = app.address(WAVE, dop);
+    await app.rename(DOP, 'Doppler shift');
+    await app.move('Physics/Waves/Doppler shift.txt', 'Ideas/Projects');
+    await app.goTo(WAVE, href);
+    expect(app.active.value!.session.ref).toBe('Ideas/Projects/Doppler shift.txt');
+    await app.goTo(WAVE, 'https://example.org/');
+    expect(host.links).toEqual(['https://example.org/']);
+    await app.goTo(WAVE, 'javascript:alert(1)');
+    expect(host.links).toHaveLength(1);
   });
 });
 

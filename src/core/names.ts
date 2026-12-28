@@ -22,5 +22,7 @@ const JOINS = /(?<=[\p{Alphabetic}\p{N}])[/\\|:](?=[\p{Alphabetic}\p{N}])/gu;
 export function cleanName(name: string): string {
   const s = [...name.replace(JOINS, '-').replace(BAD, '').trim().replace(/^\.+|\.+$/g, '').trim()].slice(0, 80).join('').replace(/[\s.]+$/u, '');
   if (!s) return 'Untitled';
-  return RESERVED.test(s.split('.')[0].trimEnd()) ? `${s}_` : s;
+  // The mark goes before the first dot: Windows still takes "nul.txt_" for the device "nul".
+  const stem = s.split('.')[0].trimEnd();
+  return RESERVED.test(stem) ? `${stem}_${s.includes('.') ? s.slice(s.indexOf('.')) : ''}` : s;
 }

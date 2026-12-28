@@ -61,6 +61,7 @@
   --meter-hot: #e6fdff;
   --danger: #ff7d90;
   --warm: #ffc061;
+  --tag-word: #bda8ff;
 }
 
 /* Glass: smoky, meant to have something behind it. Lighter words, because the smoke may lie over a white slide. */
@@ -82,6 +83,7 @@
   --meter-hot: #ffffff;
   --danger: #ff9aab;
   --warm: #ffd08a;
+  --tag-word: #ddd2ff;
 }
 
 /* A dark halo keeps words readable when the smoke is thin. */

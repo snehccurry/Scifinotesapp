@@ -3,7 +3,6 @@
 
 use scifi_store::{kinds, Store};
 use std::io::{Read, Seek, SeekFrom};
-use std::sync::Mutex;
 use tauri::http::{header, Request, Response, StatusCode};
 
 const PIECE: u64 = 4 * 1024 * 1024;
@@ -49,9 +48,9 @@ fn plain(code: StatusCode) -> Response<Vec<u8>> {
     r
 }
 
-pub fn serve(store: &Mutex<Store>, origin: &str, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+pub fn serve(store: &Store, origin: &str, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let Some((page, name)) = target(req.uri().path()) else { return plain(StatusCode::BAD_REQUEST) };
-    let path = store.lock().unwrap_or_else(|e| e.into_inner()).file_path(&page, &name);
+    let path = store.file_path(&page, &name);
     let Ok(path) = path else { return plain(StatusCode::NOT_FOUND) };
     let Ok(mut f) = std::fs::File::open(&path) else { return plain(StatusCode::NOT_FOUND) };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);

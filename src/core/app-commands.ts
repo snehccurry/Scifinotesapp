@@ -12,7 +12,7 @@ export function registerAppCommands(app: App): () => void {
     { id: 'page.newPlain', title: 'New plain page', group: 'Pages', keys: ['Ctrl+Alt+N'], when: main, run: () => void app.newPage('plain') },
     { id: 'page.rename', title: 'Rename this page', group: 'Pages', keys: ['F2'], when: open, run: () => void (app.wantTitle.value = app.activeKey.value) },
     { id: 'page.duplicate', title: 'Duplicate this page', group: 'Pages', when: () => main() && open(), run: () => app.duplicate(here()) },
-    { id: 'page.trash', title: 'Move this page to the trash', group: 'Pages', when: () => main() && open(), run: () => app.remove(here()) },
+    { id: 'page.trash', title: 'Move this page to the trash', group: 'Pages', danger: true, when: () => main() && open(), run: () => app.remove(here()) },
     { id: 'page.save', title: 'Save now', group: 'Pages', keys: ['Ctrl+S'], when: open, run: () => app.active.value!.session.flush() },
     { id: 'page.reveal', title: 'Show in File Explorer', group: 'Pages', when: open, run: () => app.host.reveal(here()).catch((e) => app.tell(app.words(e), { tone: 'bad' })) },
     { id: 'section.new', title: 'New section', group: 'Pages', when: main, run: () => void app.newSection() },
@@ -37,7 +37,7 @@ export function registerAppCommands(app: App): () => void {
 
     // Handled inside the editors; listed so the shortcuts sheet is complete.
     { id: 'write.indent', title: 'Indent, or take one level back', group: 'Writing', keys: ['Tab', 'Shift+Tab'], shown: true, run() {} },
-    { id: 'write.moveUp', title: 'Move the line up or down', group: 'Writing', keys: ['Alt+Up', 'Alt+Down'], shown: true, run() {} },
+    { id: 'write.moveUp', title: 'Move the line, or a row in the lists', group: 'Writing', keys: ['Alt+Up', 'Alt+Down'], shown: true, run() {} },
     { id: 'write.stamp', title: 'Date and time', group: 'Writing', keys: ['Ctrl+D'], shown: true, run() {} },
     { id: 'write.bullet', title: 'Bullet on or off (plain pages)', group: 'Writing', keys: ['Ctrl+.'], shown: true, run() {} },
     { id: 'write.undo', title: 'Undo', group: 'Writing', keys: ['Ctrl+Z'], shown: true, run() {} },

@@ -1,7 +1,8 @@
 import { batch, computed, signal } from '@preact/signals';
-import type { NotebookNode, PageKind, PageMeta, Ref, SectionNode, Storage } from '../storage/types';
+import type { NotebookNode, PageDoc, PageKind, PageMeta, Ref, SectionNode, Storage } from '../storage/types';
 import { depthOf, follow, isInside, lastOf, parentOf } from './names';
-import type { AppInfo, Host, TreeChange } from './host';
+import type { AppInfo, Host, Rescued, TreeChange } from './host';
+import { isPageLink, linkTo, pageAt } from './links';
 import { PageSession } from './session';
 import { clampOpacity, clampText, DEFAULTS, switchLook, type Settings } from './settings';
 
@@ -28,6 +29,12 @@ export class App {
   readonly renaming = signal<Ref | null>(null);
   readonly toasts = signal<Toast[]>([]);
   readonly question = signal<Question | null>(null);
+  /** Words from another time that never reached their page. */
+  readonly rescued = signal<Rescued[]>([]);
+  /** Goes up when a page was saved or the notebooks changed: tags, links from other pages and counts may be old. */
+  readonly changes = signal(0);
+  /** The whole app is closing: ask nothing any more. */
+  quitting = false;
   /** On a narrow window the notebooks slide over the page instead of sitting beside it. */
   readonly drawer = signal(false);
   readonly narrow = signal(false);
@@ -52,6 +59,7 @@ export class App {
     this.host.onSettings((s) => (this.settings.value = s));
     this.host.onTree((c) => void this.hear(c));
     this.host.onClose(() => this.finish());
+    void this.host.rescue.list().then((l) => { this.rescued.value = l; }, () => {});
     if (this.host.page) {
       await this.openPage(this.host.page, { newTab: true });
       return;
@@ -70,13 +78,41 @@ export class App {
     }
   }
 
-  /** Save everything before the window goes away. */
-  async finish() {
-    await Promise.all(this.tabs.value.map((t) => t.session.flush()));
+  /** Save everything before the window goes away. False when someone wants to stay with words that could not be saved. */
+  async finish(): Promise<boolean> {
+    // A stuck disk must never trap someone in the window.
+    await Promise.race([Promise.all(this.tabs.value.map((t) => t.session.settle())), new Promise((r) => setTimeout(r, 4000))]);
+    for (const t of this.tabs.value) if (t.session.dirty && !(await this.leaveUnsaved(t))) return false;
     if (!this.host.page) {
       clearTimeout(this.remembering);
-      await this.host.saveSettings(this.place());
+      await Promise.race([this.host.saveSettings(this.place()), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
     }
+    return true;
+  }
+  /** Words that cannot be saved are put aside first, and then someone may leave. */
+  private async leaveUnsaved(t: Tab): Promise<boolean> {
+    const safe = await t.session.aside();
+    if (this.quitting) return true;
+    this.activate(t.key);
+    return this.ask({
+      title: `Close “${t.session.title.value}” without saving?`,
+      text: safe ? 'Its last words could not be saved to the page. A copy is kept, and the app will ask about it next time.' : 'Its last words could not be saved, and there is no room to keep a copy. Copy them to another app first.',
+      yes: 'Close', danger: true,
+    });
+  }
+
+  /** A page's session, which keeps words safe that cannot be saved. */
+  private hold(doc: PageDoc): PageSession {
+    const s = new PageSession(this.storage, doc), key = `${doc.ref} ${Date.now()}-${++this.keys}`;
+    s.onStuck = async (text) => {
+      if (text === null) await this.host.rescue.drop(key);
+      return text === null || this.host.rescue.put({ key, page: s.ref, title: s.title.value, text, format: s.format });
+    };
+    s.onSaved = () => batch(() => {
+      this.peeks.value = { ...this.peeks.value, [s.ref]: s.text.slice(0, 600) };
+      this.changes.value++;
+    });
+    return s;
   }
 
   private place(): Partial<Settings> {
@@ -92,6 +128,7 @@ export class App {
     const tree = await this.storage.tree();
     batch(() => {
       this.tree.value = tree;
+      this.changes.value++;
       for (const t of this.tabs.value) {
         const p = this.page(t.session.ref);
         if (p) t.session.title.value = p.title;
@@ -101,8 +138,8 @@ export class App {
 
   /** The window has the focus again: other apps may have changed files meanwhile. */
   async wake() {
+    this.peeked.clear();
     await this.reload();
-    if (this.section.value) this.loadPeeks(this.section.value);
   }
 
   private async hear(c: TreeChange) {
@@ -132,11 +169,35 @@ export class App {
   showSection(r: Ref | null) {
     if (this.section.value === r) return;
     this.section.value = r;
-    if (r) this.loadPeeks(r);
     this.remember();
   }
-  private loadPeeks(section: Ref) {
-    this.storage.peek(section).then((p) => { if (this.section.value === section) this.peeks.value = p; }, () => {});
+  private peeked = new Set<Ref>();
+  /** The first words of the pages that can be seen, asked for once until something may have changed. */
+  async peekAt(refs: Ref[]) {
+    const ask = refs.filter((r) => !this.peeked.has(r));
+    if (!ask.length) return;
+    ask.forEach((r) => this.peeked.add(r));
+    const got = await this.storage.peek(ask).catch(() => ({}));
+    this.peeks.value = { ...this.peeks.value, ...got };
+  }
+
+  /** The page a link leads to, from the page it is on. */
+  follow(from: Ref, href: string): PageMeta | null { return pageAt(this.tree.value, from, href); }
+  /** The address of a page, as written on another. */
+  address(from: Ref, to: Pick<PageMeta, 'ref' | 'kind' | 'id'>) { return linkTo(from, to); }
+  /** Give a page its lasting id before the first link to it is written. */
+  async withId(p: PageMeta): Promise<PageMeta> {
+    if (p.id) return p;
+    const id = await this.storage.ensureId(p.ref).catch(() => null);
+    await this.reload();
+    return this.page(p.ref) ?? { ...p, id };
+  }
+  /** Open the page behind a link, a website, or nothing with a plain word about it. */
+  async goTo(from: Ref, href: string, newTab = false) {
+    const to = this.follow(from, href);
+    if (to) return void (await this.openPage(to.ref, { newTab }));
+    if (href.startsWith('[[') || isPageLink(href)) return this.tell('The page this link leads to is gone.', { tone: 'bad' });
+    await this.host.openLink(href).catch((e) => this.tell(this.words(e), { tone: 'bad' }));
   }
 
   /** After pages went away, never leave a section selected that no longer exists. */
@@ -158,15 +219,22 @@ export class App {
     if (!this.host.page && !o.quiet && (await this.host.focusPageWindow(r))) return null; // a page is open in one place at a time
     let session: PageSession;
     try {
-      session = new PageSession(this.storage, await this.storage.readPage(r));
+      session = this.hold(await this.storage.readPage(r));
     } catch (e) {
       if (!o.quiet) this.tell(this.words(e), { tone: 'bad' });
       return null;
     }
     const tab: Tab = { key: ++this.keys, session };
-    const old = this.active.value;
+    const again = this.tabs.value.find((t) => t.session.ref === r); // clicked twice while the file was read
+    if (again) {
+      this.activate(again.key);
+      return again;
+    }
+    // A page whose words could not be saved stays open; the new one goes beside it.
+    let old = o.newTab ? null : this.active.value;
+    if (old && !(await old.session.settle())) old = null;
     batch(() => {
-      if (old && !o.newTab) {
+      if (old && this.tabs.value.includes(old)) {
         this.tabs.value = this.tabs.value.map((t) => (t === old ? tab : t));
         this.leave(old);
       } else this.tabs.value = [...this.tabs.value, tab];
@@ -186,7 +254,7 @@ export class App {
   }
 
   private leave(t: Tab) {
-    void t.session.flush().then(() => t.session.dispose());
+    void t.session.settle().then(async (ok) => { if (!ok) await t.session.aside(); }).finally(() => t.session.dispose());
   }
   private dropTab(key: number) {
     const i = this.tabs.value.findIndex((t) => t.key === key);
@@ -203,10 +271,11 @@ export class App {
     });
     this.remember();
   }
-  closeTab(key = this.activeKey.value) {
+  async closeTab(key = this.activeKey.value) {
     if (this.host.page) return this.host.close();
     const t = this.tabs.value.find((x) => x.key === key);
     if (!t) return;
+    if (t.session.dirty && !(await t.session.settle()) && !(await this.leaveUnsaved(t))) return;
     this.leave(t);
     this.dropTab(t.key);
   }
@@ -225,8 +294,7 @@ export class App {
   async openWindow(r: Ref) {
     const t = this.tabs.value.find((x) => x.session.ref === r);
     if (t) {
-      await t.session.flush();
-      if (t.session.dirty) return; // it could not be saved: keep it here, where the words are
+      if (!(await t.session.settle())) return; // it could not be saved: keep it here, where the words are
       this.dropTab(t.key);
     }
     await this.host.openPageWindow(r).catch((e) => this.tell(this.words(e), { tone: 'bad' }));
@@ -235,7 +303,7 @@ export class App {
   // ------------------------------------------------------ making and moving ---
 
   /** Do something to the notebooks, tell the other windows, and show a plain message if it fails. */
-  private async change<T>(work: () => Promise<T>, tellOthers: (r: T) => TreeChange = () => ({ kind: 'changed' })): Promise<T | null> {
+  async change<T>(work: () => Promise<T>, tellOthers: (r: T) => TreeChange = () => ({ kind: 'changed' })): Promise<T | null> {
     try {
       const r = await work();
       const c = tellOthers(r);
@@ -269,7 +337,7 @@ export class App {
     this.showSidebar();
     this.renaming.value = s;
   }
-  async newPage(kind: PageKind = this.settings.value.newPage, text = '') {
+  async newPage(kind: PageKind = this.settings.value.newPage, text = '', title = 'Untitled page') {
     // Making the file takes a moment. Keys typed until then must not end up in the page that was open.
     (globalThis.document?.activeElement as HTMLElement | null)?.blur?.();
     let sec = this.section.value;
@@ -280,7 +348,7 @@ export class App {
       });
       if (!sec) return null;
     }
-    const p = await this.change(() => this.storage.createPage(sec!, 'Untitled page', kind, text));
+    const p = await this.change(() => this.storage.createPage(sec!, title, kind, text));
     if (!p) return null;
     const tab = await this.openPage(p.ref, { newTab: true });
     if (tab) this.wantTitle.value = tab.key;
@@ -310,6 +378,44 @@ export class App {
     if (p) await this.openPage(p.ref, { newTab: true });
   }
 
+  /** The page's file is gone: put the page back with the words that are still here. */
+  async putBack(t: Tab) {
+    const from = t.session.ref;
+    await this.change(() => t.session.putBack(), (p) => (p ? { kind: 'moved', from, to: p.ref } : { kind: 'changed' }));
+  }
+
+  /**
+   * Turn a plain page into one that can hold pictures and drawings, in the same tab. The .txt goes to the trash and is
+   * the first entry in the page's history. Gives the page's new place, or null when it could not be done.
+   */
+  async makeRich(t: Tab, markdown: (plain: string) => string): Promise<Ref | null> {
+    const old = t.session;
+    if (old.kind === 'rich') return old.ref;
+    (globalThis.document?.activeElement as HTMLElement | null)?.blur?.();
+    if (!(await old.settle())) {
+      this.tell('This page has to be saved first.', { tone: 'bad' });
+      return null;
+    }
+    const p = await this.change(() => this.storage.makeRich(old.ref, markdown(old.text)), (x) => ({ kind: 'moved', from: old.ref, to: x.ref }));
+    if (!p) return null;
+    let session: PageSession;
+    try {
+      session = this.hold(await this.storage.readPage(p.ref));
+    } catch (e) {
+      this.tell(this.words(e), { tone: 'bad' });
+      return null;
+    }
+    // Keys that were typed while the page was being made.
+    const late = old.take();
+    if (late !== null) {
+      const md = markdown(late);
+      session.text = md;
+      session.edit(() => md);
+    }
+    this.tabs.value = this.tabs.value.map((x) => (x.key === t.key ? { key: t.key, session } : x));
+    return p.ref;
+  }
+
   /** Move to the trash, with a way back. Whole notebooks and sections ask first. */
   async remove(r: Ref) {
     const kind = (['notebook', 'section', 'page'] as const)[depthOf(r) - 1];
@@ -336,28 +442,6 @@ export class App {
     else this.showSection(depthOf(r) === 2 ? r : (this.tree.value.find((n) => n.ref === r)?.sections[0]?.ref ?? null));
   }
 
-  /** Bring .txt and .md files in as pages. The originals are not touched. */
-  async importText(files: File[]) {
-    const sec = this.section.value;
-    if (!sec || !files.length) return;
-    let last: PageMeta | null = null, n = 0;
-    for (const f of files) {
-      const md = /\.(md|markdown)$/i.test(f.name);
-      if (!md && !/\.txt$/i.test(f.name)) continue;
-      const bytes = new Uint8Array(await f.arrayBuffer());
-      let text: string;
-      try {
-        text = new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : 'utf-8', { fatal: true }).decode(bytes);
-      } catch {
-        text = new TextDecoder('windows-1252').decode(bytes);
-      }
-      last = await this.change(() => this.storage.createPage(sec, f.name.replace(/\.[^.]+$/, ''), md ? 'rich' : 'plain', text));
-      if (last) n++;
-    }
-    if (last) await this.openPage(last.ref, { newTab: true });
-    this.tell(n === 0 ? 'Only .txt and .md files can be brought in as pages.' : n === 1 ? 'Added 1 page.' : `Added ${n} pages.`, n ? {} : { tone: 'bad' });
-  }
-
   private followAll(from: Ref, to: Ref) {
     if (from === to) return;
     batch(() => {
@@ -368,7 +452,7 @@ export class App {
     this.remember();
   }
   private async flushInside(r: Ref) {
-    await Promise.all(this.tabs.value.filter((t) => isInside(t.session.ref, r)).map((t) => t.session.flush()));
+    await Promise.all(this.tabs.value.filter((t) => isInside(t.session.ref, r)).map((t) => t.session.settle()));
   }
 
   // -------------------------------------------------------------- settings ---
@@ -420,12 +504,19 @@ export class App {
   hush(id: number) {
     this.toasts.value = this.toasts.value.filter((t) => t.id !== id);
   }
+  /** One question at a time; the next one waits for its turn. */
   ask(q: Omit<Question, 'answer'>): Promise<boolean> {
     return new Promise((done) => {
-      this.question.value = { ...q, answer: (ok) => { this.question.value = null; done(ok); } };
+      const show = () => {
+        this.question.value = { ...q, answer: (ok) => { this.question.value = null; done(ok); this.questions.shift()?.(); } };
+      };
+      if (this.question.value) this.questions.push(show);
+      else show();
     });
   }
+  private questions: (() => void)[] = [];
   words(e: unknown) {
-    return e instanceof Error ? e.message : String(e);
+    const said = e && typeof e === 'object' && 'message' in e ? e.message : e;
+    return String(said);
   }
 }

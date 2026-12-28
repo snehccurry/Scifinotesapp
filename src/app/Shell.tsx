@@ -2,6 +2,7 @@ import { useLayoutEffect } from 'preact/hooks';
 import type { App } from '../core/app';
 import { run } from '../core/commands';
 import { Dialog } from './Dialog';
+import { drag } from './drag';
 import { Emblem, Icon } from './Icon';
 import { MenuHost } from './Menu';
 import { PageView } from './PageView';
@@ -58,6 +59,8 @@ export function Shell({ app }: { app: App }) {
           {!app.tabs.value.length && !alone && <Empty app={app} />}
         </main>
       </div>
+      {slots.overlays.map((V, i) => <V key={i} app={app} />)}
+      {drag.value && <div class="drag-ghost" aria-hidden="true" style={{ left: `${drag.value.x + 12}px`, top: `${drag.value.y + 8}px` }}>{drag.value.label}</div>}
       <MenuHost />
       {panel === 'palette' && <Palette app={app} />}
       {panel === 'shortcuts' && <Shortcuts app={app} />}

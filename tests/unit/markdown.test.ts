@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { richExtensions } from '../../src/editor/rich/schema';
 import { readEmbed, writeEmbed, type Embed } from '../../src/format/embed';
 import { makeCodec, plainToMarkdown, splitFront } from '../../src/format/markdown';
+import { markdownRules } from '../../src/editor/rich/schema';
+import type { Mark, Node as PMNode } from '@tiptap/pm/model';
 
-const codec = makeCodec(getSchema(richExtensions(null)));
+const schema = getSchema(richExtensions(null)), codec = makeCodec(schema, markdownRules());
 const again = (md: string) => codec.serialize(codec.parse(md));
 
 describe('Markdown', () => {
@@ -17,10 +19,25 @@ describe('Markdown', () => {
     '```python\ndef f(x):\n    return x\n```\n',
     '````\n```\nnested\n```\n````\n',
     'one\\\ntwo\n',
+    '**Note:**&#116;his, *a **b** c*, **[link](x.txt) in bold**, **a**_b_ and `` ` ``\n',
+    '## One<br>two \\#\n',
     'one\n\n<br>\n\ntwo\n',
     '---\n',
     '[page](../Wave%20equation/page.md) and [site](https://example.org "A title")\n',
     'Snake_case, 2 \\* 3, a\\[0\\], # not a heading\n',
+    '- [ ] buy string\n- [x] tune it\n  - [ ] twice\n- not a task\n',
+    '1. [x] first\n2. [ ] second\n',
+    '- [ ] \n- [ ] after an empty one\n',
+    '| Wave  | Speed |\n| ----- | ----: |\n| Sound |   343 |\n'.replace('|   343 |', '| 343   |'),
+    'before\n\n| a     | b                  |\n| :---- | :----------------: |\n| x\\|y  | one<br>**two** `c` |\n|       | ![p](files/p.png)  |\n\nafter\n'.replace('| x\\|y  |', '| x\\|y |').replace('| a     |', '| a    |').replace('| :---- |', '| :--- |').replace('|       |', '|      |'),
+    '> | a   |\n> | --- |\n> | 1   |\n',
+    '- item\n\n  | a   |\n  | --- |\n  | 1   |\n',
+    'see [[Wave equation]] and [[Optics|the other]] #exam\n',
+    '[1]: https://example.org\n',
+    '> <div>\n> hi\n> </div>\n',
+    '- one\n\n  <!-- note -->\n',
+    'a\\\n\\# b\\\n\\- c\\\n1\\. d\n',
+    '&#32;   four spaces first, \\<b> \\&amp; AT&T a < b\n',
     '![Pendulum](files/pendulum.png)<!--scifi {"width":60,"align":"center"}-->\n\nafter\n',
     '[Lecture 4](files/lecture%204.mp4)<!--scifi {"type":"video","start":12.5}-->\n',
     '![Spring](files/Spring.scene.png)<!--scifi {"type":"scene","file":"Spring.scene.json"}-->\n',
@@ -28,7 +45,6 @@ describe('Markdown', () => {
   ])('comes back the same: %j', (md) => expect(again(md)).toBe(md));
 
   it.each([
-    ['a table the editor has no node for', 'before\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nafter\n'],
     ['HTML', '<div onclick="alert(1)">\n<b>hi</b>\n</div>\n\nafter\n'],
     ['HTML in a line', 'press <kbd>Ctrl</kbd> now\n'],
     ['a picture from elsewhere', 'see ![cat](https://example.org/cat.png) here\n'],
@@ -39,6 +55,40 @@ describe('Markdown', () => {
     for (const md of ['a\nb\n\n\n\nc', '* x\n* y', 'Title\n=====\n\ntext', '1) a\n2) b', '+ [ ] task\n+ [x] done', '**bold **text', 'a  \nb', '    code\n', '\t- odd\n', '<br>\n<br>\nx']) {
       const once = again(md);
       expect(again(once)).toBe(once);
+    }
+  });
+
+  it('keeps every word of any page it can write', () => {
+    // Pages made at random from every block and style, with letters that mean something to Markdown.
+    let seed = 7;
+    const rnd = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    const pick = <T,>(l: T[]) => l[rnd(l.length)];
+    const bits = ['a', 'b c', ' ', '  ', '    ', '*', '**', '_', '__x__', '`', '``', '~~', '#', '# ', '## x', '- ', '-', '---', '===', '+', '+ ', '1. ', '1.', '2) ', '3)', '> ', '>', '|', '| a |', '| - |', '\\', '\\*', '[', ']', '[x](y)', '[ ] ', '[x] ', '![i](j)', '[[', ']]', '[[T]]', '<', '<b>', '</b>', '<!--', '-->', '<br>', '&', '&amp;', '&#32;', 'https://a.b/_c_', 'a_b_c', '~', '```', '~~~', '\t', 'é', '😀', '.', '!', '(', ')', '"', '[1]: x', ':', '{', '$', '^', 'word'];
+    const n = schema.nodes, m = schema.marks;
+    const words = () => Array.from({ length: 1 + rnd(4) }, () => pick(bits)).join('');
+    const marks = (): Mark[] => { const l = [m.bold.create(), m.italic.create(), m.strike.create(), m.link.create({ href: '../a%20b.txt' })].filter(() => rnd(6) === 0); return rnd(9) === 0 ? [m.code.create()] : l; };
+    const inline = (cell = false): PMNode[] => Array.from({ length: rnd(4) }, () => (rnd(6) === 0 ? n.hardBreak.create() : rnd(12) === 0 && !cell ? n.wiki.create({ source: '[[A page]]' }) : schema.text(words(), marks())));
+    const para = () => n.paragraph.create(null, inline());
+    const block = (deep: number): PMNode => {
+      const k = rnd(deep > 2 ? 4 : 9);
+      if (k === 1) return n.heading.create({ level: 1 + rnd(6) }, inline().filter((x) => x.isText));
+      if (k === 2) { const c = Array.from({ length: rnd(4) }, () => pick(bits)).join(pick(['', '\n', '\n\n'])); return n.codeBlock.create({ language: pick([null, 'python']) }, c ? schema.text(c) : null); }
+      if (k === 3) return n.horizontalRule.create();
+      if (k === 4) return n.blockquote.create(null, blocks(deep + 1));
+      if (k === 5 || k === 6) return (k === 5 ? n.bulletList : n.orderedList).create(k === 6 ? { start: 1 + rnd(12) } : null, Array.from({ length: 1 + rnd(3) }, () => n.listItem.create({ checked: pick([null, null, true, false]) }, [para(), ...(rnd(3) === 0 ? [block(deep + 1)] : [])])));
+      if (k === 7) { const cols = 1 + rnd(3), side = Array.from({ length: cols }, () => pick([null, 'left', 'center', 'right'])); return n.table.create(null, Array.from({ length: 1 + rnd(3) }, (_, r) => n.tableRow.create(null, side.map((align) => (r ? n.tableCell : n.tableHeader).create({ align }, n.paragraph.create(null, inline(true))))))); }
+      if (k === 8) return n.embed.create({ type: 'image', src: 'a b.png', alt: words().replace(/\s+/g, ' ').trim(), data: {} });
+      return para();
+    };
+    const blocks = (deep: number) => Array.from({ length: 1 + rnd(4) }, () => block(deep));
+    // Markdown has no place for spaces at the end of a line, and the editor joins what it cannot tell apart.
+    const seen = (d: PMNode) => d.textBetween(0, d.content.size, '\n', (x) => (x.type.name === 'hardBreak' ? '\n' : (x.attrs.source ?? x.attrs.alt ?? ''))).split('\n').map((l) => l.trimEnd()).join('\n').replace(/\n{2,}/g, '\n').trim();
+    for (let i = 0; i < 4000; i++) {
+      const doc = n.doc.create(null, blocks(0));
+      doc.check();
+      const md = codec.serialize(doc), back = codec.parse(md);
+      expect(seen(back), `page ${i}\n${md}`).toBe(seen(doc));
+      expect(codec.serialize(codec.parse(codec.serialize(back))), `page ${i}, saved again\n${md}\n=====\n${codec.serialize(back)}`).toBe(codec.serialize(back));
     }
   });
 

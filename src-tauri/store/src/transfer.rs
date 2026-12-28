@@ -9,7 +9,6 @@ use crate::names::*;
 use crate::store::{Store, FILES_DIR};
 use serde::Serialize;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
 use std::path::PathBuf;
 
 pub struct Import {
@@ -87,6 +86,7 @@ impl Store {
     /// Write a small file whole: a drawing, a preview picture, a captured frame. With `replace` it takes the
     /// place of the file of that name and, for drawings, the old one goes to history. Without, it gets a free name.
     pub fn write_file(&self, page: &str, name: &str, bytes: &[u8], replace: bool) -> Result<FileInfo> {
+        let _one = self.hold();
         let dir = self.files_dir(page)?;
         let (stem, ext) = wanted(name)?;
         fs::create_dir_all(&dir)?;
@@ -123,13 +123,14 @@ impl Store {
             return Err(StoreError::io("A piece of the file arrived out of order."));
         }
         let mut f = OpenOptions::new().append(true).open(p)?;
-        f.write_all(bytes)?;
+        files::put(&mut f, bytes)?;
         let i = self.imports.get_mut(id).expect("checked above");
         i.written += bytes.len() as u64;
         Ok(i.written)
     }
 
     pub fn import_finish(&mut self, id: &str) -> Result<FileInfo> {
+        let _one = self.hold();
         let (p, i) = self.import(id)?;
         OpenOptions::new().append(true).open(&p)?.sync_all()?;
         let dir = self.files_dir(&i.page)?;

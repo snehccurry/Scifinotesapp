@@ -36,7 +36,9 @@ pub fn clean_name(name: &str) -> String {
     if short.is_empty() {
         "Untitled".into()
     } else if reserved(&short) {
-        format!("{short}_")
+        // The mark goes before the first dot: Windows still takes "nul.txt_" for the device "nul".
+        let stem = short.split('.').next().unwrap_or(&short).trim_end();
+        format!("{stem}_{}", &short[short.find('.').unwrap_or(short.len())..])
     } else {
         short
     }
@@ -115,7 +117,7 @@ mod tests {
         assert_eq!(clean_name("..."), "Untitled");
         assert_eq!(clean_name(".hidden."), "hidden");
         assert_eq!(clean_name("con"), "con_");
-        assert_eq!(clean_name("COM1.txt"), "COM1.txt_");
+        assert_eq!(clean_name("COM1.txt"), "COM1_.txt");
         assert_eq!(clean_name("काम की सूची"), "काम की सूची");
         assert_eq!(clean_name(&"x".repeat(200)).len(), 80);
         assert_eq!(clean_name("photo\u{202e}gpj.exe"), "photogpj.exe");

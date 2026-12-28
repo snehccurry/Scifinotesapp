@@ -1,47 +1,16 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { launch, throwaway } from '../../tools/launch.mjs';
+import { throwaway } from '../../tools/launch.mjs';
 import { contract } from '../../src/storage/contract';
-import { TauriStorage, type Invoke } from '../../src/storage/tauri';
+import { TauriStorage } from '../../src/storage/tauri';
+import { files, invokeIn, oldNotes, peek, read, SMALL, start, type Running } from './help';
 
-type Running = Awaited<ReturnType<typeof launch>>;
-let run: Running | undefined;
-test.afterEach(async () => { await run?.close(); run = undefined; });
-
-const SMALL = { bounds: { x: 900, y: 420, w: 960, h: 640 } };
-
-function oldNotes() {
-  const home = throwaway('notes');
-  const put = (r: string, text: string) => {
-    fs.mkdirSync(path.dirname(path.join(home, r)), { recursive: true });
-    fs.writeFileSync(path.join(home, r), text);
-  };
-  put('Physics/Waves/Wave equation.txt', 'SHM:\r\n    F = -kx\r\n');
-  put('Physics/Waves/Doppler effect.txt', 'pitch\r\n');
-  put('Physics/Optics/Lenses.txt', '');
-  put('.settings.json', JSON.stringify({ theme: 'glass', opacity: 64, font_size: 12, topmost: false, tabs: [path.join(home, 'Physics/Waves/Doppler effect.txt')], active: path.join(home, 'Physics/Waves/Doppler effect.txt') }));
-  return home;
-}
-const read = (r: string) => fs.readFileSync(path.join(run!.home, r), 'utf8');
-/** The same, but '' while it is not there: for polling. */
-const peek = (r: string) => (fs.existsSync(path.join(run!.home, r)) ? read(r) : '');
-const files = (dir: string): string[] => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(dir, path.join(e.parentPath, e.name)).replaceAll('\\', '/')).sort();
-
-/** The app's own commands, called from here through the real window. */
-const invokeIn = (page: Page): Invoke => (cmd, args, options) => page.evaluate(async ({ cmd, args, raw, options }) => {
-  const body = raw === null ? args : Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
-  try {
-    return { ok: await (window as any).__TAURI_INTERNALS__.invoke(cmd, body ?? undefined, options ?? undefined) };
-  } catch (e) {
-    return { bad: e };
-  }
-}, { cmd, args: args instanceof Uint8Array ? null : (args ?? null), raw: args instanceof Uint8Array ? Buffer.from(args).toString('base64') : null, options: options ?? null })
-  .then((r: any) => { if ('bad' in r) throw r.bad; return r.ok; });
+let run: Running;
 
 test('opens the first app’s notebooks, changes nothing until you type, then saves as before', async () => {
   const home = oldNotes(), before = files(home);
-  run = await launch({ home });
+  run = await start({ home });
   const { page } = run;
   await expect(page.getByRole('tab', { name: 'Doppler effect' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('html')).toHaveAttribute('data-look', 'glass');
@@ -63,13 +32,13 @@ test('opens the first app’s notebooks, changes nothing until you type, then sa
 });
 
 test('the real folder keeps the same promises as the test double', async () => {
-  run = await launch({ settings: SMALL });
+  run = await start({ settings: SMALL });
   const storage = new TauriStorage(invokeIn(run.page));
   for (const c of contract) await test.step(c.name, () => c.run(storage));
 });
 
 test('makes, names, moves to trash and brings back a page', async () => {
-  run = await launch({ settings: SMALL });
+  run = await start({ settings: SMALL });
   const { page } = run;
   await expect(page.getByRole('tab', { name: 'Welcome' })).toBeVisible();
   await page.keyboard.press('Control+n');
@@ -82,13 +51,13 @@ test('makes, names, moves to trash and brings back a page', async () => {
   await expect(page.locator('.row.is-page', { hasText: 'Plan: part 1?' })).toBeVisible();
   await page.locator('.row.is-page', { hasText: 'Plan: part 1?' }).focus();
   await page.keyboard.press('Delete');
-  await expect.poll(() => fs.existsSync(path.join(run!.home, dir))).toBe(false);
+  await expect.poll(() => fs.existsSync(path.join(run.home, dir))).toBe(false);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(() => peek(`${dir}/page.md`)).toBe('Buy string\n');
 });
 
 test('keys typed right after a shortcut go where they should', async () => {
-  run = await launch({ home: oldNotes() });
+  run = await start({ home: oldNotes() });
   const { page } = run, ref = 'Physics/Waves/Doppler effect.txt';
   await page.getByRole('textbox', { name: 'Page text' }).click();
   await page.keyboard.press('Control+k');
@@ -115,7 +84,7 @@ test('keys typed right after a shortcut go where they should', async () => {
 
 test('words typed right before closing are saved, and the window comes back as it was', async () => {
   const home = oldNotes();
-  run = await launch({ home });
+  run = await start({ home });
   let { page } = run;
   await page.keyboard.press('Control+Shift+=');
   await page.getByRole('textbox', { name: 'Page text' }).click();
@@ -123,9 +92,9 @@ test('words typed right before closing are saved, and the window comes back as i
   await page.keyboard.type('last words');
   await run.close();
   expect(read('Physics/Waves/Doppler effect.txt')).toBe('pitch\r\nlast words');
-  const place = () => JSON.parse(fs.readFileSync(path.join(run!.config, 'settings.json'), 'utf8')).bounds;
+  const place = () => JSON.parse(fs.readFileSync(path.join(run.config, 'settings.json'), 'utf8')).bounds;
   const before = place();
-  run = await launch({ home, config: run.config });
+  run = await start({ home, config: run.config });
   ({ page } = run);
   await expect(page.getByRole('slider', { name: 'Window opacity' })).toHaveAttribute('aria-valuenow', '69');
   await expect(page.getByRole('tab', { name: 'Doppler effect' })).toBeVisible();
@@ -135,7 +104,7 @@ test('words typed right before closing are saved, and the window comes back as i
 
 test('a page in its own window follows a rename and closes with the app', async () => {
   const home = oldNotes();
-  run = await launch({ home });
+  run = await start({ home });
   const { page } = run;
   await page.keyboard.press('Control+Shift+O');
   const ref = 'Physics/Waves/Doppler effect.txt';
@@ -160,7 +129,7 @@ test('nothing on a page can run, load from outside or reach other files', async 
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   fs.writeFileSync(path.join(at, 'files/dot one.png'), png);
   fs.writeFileSync(path.join(at, 'page.md'), '<script>window.hacked = 1</script>\n\n<img src=x onerror="window.hacked = 2">\n\n[x](javascript:window.hacked=3)\n\n![dot](files/dot%20one.png)\n');
-  run = await launch({ home, settings: SMALL });
+  run = await start({ home, settings: SMALL });
   const { page } = run;
   await page.locator('.row.is-page', { hasText: 'P' }).click();
   await expect(page.locator('.block img')).toHaveJSProperty('naturalWidth', 1);

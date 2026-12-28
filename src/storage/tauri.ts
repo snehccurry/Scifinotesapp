@@ -1,4 +1,4 @@
-import type { AddFileOptions, FileInfo, PageKind, Ref, Storage } from './types';
+import type { AddFileOptions, FileInfo, PageKind, Ref, SearchQuery, Storage } from './types';
 import { StoreError } from './types';
 
 /** `invoke` is passed in so the end-to-end tests can run the contract against the real window. */
@@ -22,7 +22,7 @@ export class TauriStorage implements Storage {
   }
 
   tree() { return this.call('tree'); }
-  peek(section: Ref) { return this.call('peek', { section }); }
+  peek(pages: Ref[]) { return this.call('peek', { pages }); }
   createNotebook(title: string) { return this.call('create_notebook', { title }); }
   createSection(notebook: Ref, title: string) { return this.call('create_section', { notebook, title }); }
   createPage(section: Ref, title: string, kind: PageKind, text = '') { return this.call('create_page', { section, title, kind, text }); }
@@ -30,6 +30,7 @@ export class TauriStorage implements Storage {
   makeRich(page: Ref, md: string) { return this.call('make_rich', { page, md }); }
   readPage(page: Ref) { return this.call('read_page', { page }); }
   savePage(page: Ref, text: string, base: string | null, keep = false) { return this.call('save_page', { page, text, base, keep }); }
+  putBack(page: Ref, text: string) { return this.call('put_back', { page, text }); }
   ensureId(page: Ref) { return this.call('ensure_id', { page }); }
   rename(node: Ref, title: string) { return this.call('rename', { node, title }); }
   move(node: Ref, parent: Ref, index?: number) { return this.call('move_to', { node, parent, index: index ?? null }); }
@@ -39,6 +40,9 @@ export class TauriStorage implements Storage {
   trashList() { return this.call('trash_list'); }
   trashRestore(id: string) { return this.call('trash_restore', { id }); }
   trashDelete(id: string) { return this.call('trash_delete', { id }); }
+  search(q: SearchQuery) { return this.call('search', { q }); }
+  tags() { return this.call('tags'); }
+  backlinks(page: Ref) { return this.call('backlinks', { page }); }
   history(page: Ref) { return this.call('history', { page }); }
   historyRead(page: Ref, id: string) { return this.call('history_read', { page, id }); }
   files(page: Ref) { return this.call('files', { page }); }

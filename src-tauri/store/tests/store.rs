@@ -68,7 +68,7 @@ fn opening_and_reading_old_notebooks_changes_nothing() {
     let d = s.read_page("Physics/Waves/Wave equation.txt").unwrap();
     assert_eq!(d.text, "SHM:\n    F = -kx\n");
     assert_eq!(d.meta.kind, Kind::Plain);
-    s.peek("Physics/Waves").unwrap();
+    assert_eq!(s.peek(&["Physics/Waves/Wave equation.txt".into(), "Physics/Waves/None.txt".into()]).unwrap().len(), 1);
     s.save_page("Physics/Waves/Wave equation.txt", &d.text, Some(&d.rev), false).unwrap();
     assert_eq!(s.trash_list().len(), 1);
     assert_eq!(before, every_file(&t));
@@ -95,6 +95,36 @@ fn saving_keeps_line_endings_age_and_the_old_version() {
     s.save_page(r, "four\n", None, true).unwrap();
     assert_eq!(s.history(r).unwrap().len(), 2);
     assert!(fs::read_dir(t.0.join("Physics/Waves")).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".~")));
+}
+
+#[test]
+fn losing_much_of_a_page_at_once_keeps_what_was_there() {
+    let t = old_notes();
+    let s = t.open();
+    let r = "Physics/Waves/Doppler effect.txt";
+    let long = "word ".repeat(200);
+    s.save_page(r, &long, None, true).unwrap();
+    let before = s.history(r).unwrap().len();
+    s.save_page(r, &format!("{long}more"), None, false).unwrap();
+    assert_eq!(s.history(r).unwrap().len(), before, "typing on makes no version yet");
+    s.save_page(r, "x", None, false).unwrap(); // select all, one key
+    let h = s.history(r).unwrap();
+    assert_eq!(s.history_read(r, &h[0].id).unwrap().text, format!("{long}more"));
+}
+
+#[test]
+fn words_of_a_page_that_vanished_can_be_put_back() {
+    let t = old_notes();
+    let s = t.open();
+    let r = "Physics/Waves/Doppler effect.txt";
+    let d = s.read_page(r).unwrap();
+    fs::remove_dir_all(t.0.join("Physics/Waves")).unwrap();
+    assert!(matches!(s.save_page(r, "typed since", Some(&d.rev), false), Err(StoreError::NotFound { .. })));
+    let p = s.put_back(r, "typed since").unwrap();
+    assert_eq!((p.r.as_str(), t.read(r).as_str()), (r, "typed since"));
+    assert_eq!(s.put_back(r, "again").unwrap().r, "Physics/Waves/Doppler effect (2).txt", "nothing is replaced");
+    assert_eq!(s.put_back("Chemistry/Acids/pH", "7").unwrap().kind, Kind::Rich);
+    assert!(s.put_back("../a/b", "x").is_err());
 }
 
 #[test]

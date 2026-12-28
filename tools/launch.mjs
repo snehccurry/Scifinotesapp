@@ -69,7 +69,7 @@ export async function launch(o = {}) {
     app, browser, context, page, home, config, window, exit,
     /** Close it the way a person does, so saving on close is tested too. */
     async close() {
-      if (!ended) await page.getByRole('button', { name: 'Close', exact: true }).last().click().catch(() => {});
+      if (!ended) await page.locator('.titlebar').getByRole('button', { name: 'Close', exact: true }).dispatchEvent('click', {}, { timeout: 5000 }).catch(() => {});
       await Promise.race([exit, new Promise((r) => setTimeout(r, 8000))]);
       await browser.close().catch(() => {});
       if (!ended) app.kill();

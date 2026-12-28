@@ -1,6 +1,9 @@
 //! What the web side may ask for. Every reference is checked by the store before it becomes a path.
 
 use crate::windows;
+use scifi_store::rescue::{self, Rescued};
+use scifi_store::search::{Backlink, Query, Results, TagCount};
+use std::sync::atomic::Ordering;
 use crate::App;
 use scifi_store::store::{Kind, Moved, NotebookNode, PageDoc, PageMeta, Saved};
 use scifi_store::trash::TrashItem;
@@ -48,8 +51,8 @@ pub fn tree(s: S) -> Vec<NotebookNode> {
     s.store().tree()
 }
 #[tauri::command(async)]
-pub fn peek(s: S, section: &str) -> Result<HashMap<String, String>> {
-    s.store().peek(section)
+pub fn peek(s: S, pages: Vec<String>) -> Result<HashMap<String, String>> {
+    s.reader.peek(&pages)
 }
 #[tauri::command(async)]
 pub fn create_notebook(s: S, title: &str) -> Result<String> {
@@ -71,6 +74,7 @@ pub fn copy_page(s: S, page: &str, section: &str) -> Result<PageMeta> {
 pub fn make_rich(app: AppHandle, s: S, page: &str, md: &str) -> Result<PageMeta> {
     let p = s.store().make_rich(page, md)?;
     windows::follow(&app, page, &p.r);
+    rescue::follow(&s.unsaved(), page, &p.r);
     Ok(p)
 }
 #[tauri::command(async)]
@@ -82,6 +86,37 @@ pub fn save_page(s: S, page: &str, text: &str, base: Option<String>, keep: bool)
     s.store().save_page(page, text, base.as_deref(), keep)
 }
 #[tauri::command(async)]
+pub fn put_back(s: S, page: &str, text: &str) -> Result<PageMeta> {
+    s.store().put_back(page, text)
+}
+#[tauri::command(async)]
+pub fn search(s: S, q: Query) -> Result<Results> {
+    s.index().search(&q, s.changes.load(Ordering::SeqCst))
+}
+#[tauri::command(async)]
+pub fn tags(s: S) -> Vec<TagCount> {
+    s.index().tags(s.changes.load(Ordering::SeqCst))
+}
+#[tauri::command(async)]
+pub fn backlinks(s: S, page: &str) -> Vec<Backlink> {
+    s.index().backlinks(page, s.changes.load(Ordering::SeqCst))
+}
+
+/// Words that could not be saved wait in the settings folder. True when they are safely there.
+#[tauri::command(async)]
+pub fn rescue_put(s: S, words: Rescued) -> bool {
+    rescue::put(&s.unsaved(), words).is_ok()
+}
+#[tauri::command(async)]
+pub fn rescue_drop(s: S, key: &str) {
+    rescue::drop(&s.unsaved(), key)
+}
+#[tauri::command(async)]
+pub fn rescue_list(s: S) -> Vec<Rescued> {
+    rescue::list(&s.unsaved())
+}
+
+#[tauri::command(async)]
 pub fn ensure_id(s: S, page: &str) -> Result<String> {
     s.store().ensure_id(page)
 }
@@ -89,12 +124,14 @@ pub fn ensure_id(s: S, page: &str) -> Result<String> {
 pub fn rename(app: AppHandle, s: S, node: &str, title: &str) -> Result<Moved> {
     let m = s.store().rename(node, title)?;
     windows::follow(&app, &m.from, &m.to);
+    rescue::follow(&s.unsaved(), &m.from, &m.to);
     Ok(m)
 }
 #[tauri::command(async)]
 pub fn move_to(app: AppHandle, s: S, node: &str, parent: &str, index: Option<usize>) -> Result<Moved> {
     let m = s.store().move_to(node, parent, index)?;
     windows::follow(&app, &m.from, &m.to);
+    rescue::follow(&s.unsaved(), &m.from, &m.to);
     Ok(m)
 }
 #[tauri::command(async)]
@@ -176,13 +213,13 @@ pub fn reveal(s: S, node: &str) -> Result<()> {
     if !p.exists() {
         return Err(StoreError::missing("That is no longer there."));
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let shown = p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
-        std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{shown}\"")).spawn()?;
-    }
-    Ok(())
+    crate::system::reveal(&p)
+}
+
+/// Open a web or mail address in Windows' own browser or mail app. Only ever after a click on it.
+#[tauri::command(async)]
+pub fn open_link(url: &str) -> Result<()> {
+    crate::system::open_link(url)
 }
 
 #[tauri::command(async)]

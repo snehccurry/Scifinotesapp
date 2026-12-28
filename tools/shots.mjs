@@ -16,10 +16,24 @@ fs.mkdirSync(out, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const page = async (p, title) => {
-  await p.locator('.row.is-page', { hasText: title }).click();
+  await p.keyboard.press('Control+k');
+  await p.keyboard.type(title);
+  await p.keyboard.press('Enter');
   await p.waitForFunction((t) => document.querySelector('.page:not([hidden]) .page-title')?.value === t, title);
 };
-const RICH = 'Wave equation';
+const RICH = 'Wave equation', LAB = 'Pendulum lab';
+const words = (p) => p.getByRole('textbox', { name: 'Page text' }).filter({ visible: true });
+/** A new line at the end of the page. */
+const end = async (p) => { await words(p).press('Control+End'); await p.keyboard.press('Enter'); };
+const run = async (p, action) => { await p.keyboard.press('Control+k'); await p.keyboard.type(action); await p.keyboard.press('Enter'); await sleep(200); };
+/** Change the page, so there is an earlier version of it. */
+const earlier = async (p) => {
+  await page(p, LAB);
+  await words(p).press('Control+End');
+  await p.keyboard.type('The slope came out as 4.05, so g is 9.75.');
+  await p.keyboard.press('Control+s');
+  await sleep(300);
+};
 
 /** name, width, height, look, opacity, slide, what to do first. A new screen gets a line here. */
 const SCREENS = [
@@ -38,6 +52,31 @@ const SCREENS = [
   ['menu', 1160, 740, 'glass', 72, 'light', (p) => p.locator('.row.is-section', { hasText: 'Waves' }).click({ button: 'right' })],
   ['undo', 820, 620, 'glass', 72, 'light', async (p) => { await p.locator('.row.is-page', { hasText: 'Doppler' }).focus(); await p.keyboard.press('Delete'); }],
   ['question', 820, 620, 'glass', 72, 'light', async (p) => { await p.locator('.row.is-section', { hasText: 'Waves' }).focus(); await p.keyboard.press('Delete'); }],
+  ['lab', 1160, 740, 'dark', 88, 'light', (p) => page(p, LAB)],
+  ['lab-glass', 1160, 740, 'glass', 72, 'light', (p) => page(p, LAB)],
+  ['lab-small', 460, 560, 'glass', 72, 'light', (p) => page(p, LAB)],
+  ['lab-end', 900, 700, 'glass', 72, 'light', async (p) => { await page(p, LAB); await words(p).press('Control+End'); }],
+  ['table-bar', 900, 700, 'glass', 72, 'light', async (p) => { await page(p, LAB); await words(p).getByText('14.2 s').click(); }],
+  ['word-bar', 900, 700, 'dark', 88, 'light', async (p) => { await page(p, LAB); await words(p).getByText('Measure three').dblclick(); }],
+  ['insert', 900, 700, 'glass', 72, 'light', async (p) => { await page(p, RICH); await end(p); await p.keyboard.type('/'); }],
+  ['insert-small', 460, 560, 'dark', 88, 'light', async (p) => { await page(p, RICH); await end(p); await p.keyboard.type('/he'); }],
+  ['link', 900, 700, 'dark', 88, 'light', async (p) => { await page(p, RICH); await end(p); await p.keyboard.type('See [[pen'); }],
+  ['link-panel', 900, 700, 'glass', 72, 'light', async (p) => { await page(p, RICH); await end(p); await p.keyboard.press('Control+l'); await p.keyboard.type('example.org'); }],
+  ['tags', 900, 700, 'dark', 88, 'light', async (p) => { await page(p, RICH); await end(p); await p.keyboard.type('#e'); }],
+  ['find', 900, 700, 'glass', 72, 'light', async (p) => { await page(p, RICH); await p.keyboard.press('Control+h'); await p.keyboard.type('the'); await sleep(200); }],
+  ['find-small', 460, 560, 'dark', 88, 'light', async (p) => { await page(p, RICH); await p.keyboard.press('Control+h'); await p.keyboard.type('the'); await sleep(200); }],
+  ['search', 1160, 740, 'dark', 88, 'light', async (p) => { await p.keyboard.press('Control+Shift+F'); await p.keyboard.type('length'); await sleep(500); }],
+  ['search-small', 460, 560, 'glass', 72, 'light', async (p) => { await p.keyboard.press('Control+Shift+F'); await p.keyboard.type('length'); await sleep(500); }],
+  ['search-tags', 900, 700, 'glass', 72, 'light', async (p) => { await p.keyboard.press('Control+Shift+F'); await sleep(400); }],
+  ['page-menu', 900, 700, 'glass', 72, 'light', async (p) => { await page(p, LAB); await p.getByRole('button', { name: 'This page' }).filter({ visible: true }).click(); }],
+  ['history', 1160, 740, 'dark', 88, 'light', async (p) => { await earlier(p); await p.keyboard.press('Control+Shift+H'); await sleep(400); }],
+  ['history-changes', 1160, 740, 'glass', 72, 'light', async (p) => { await earlier(p); await p.keyboard.press('Control+Shift+H'); await p.getByText('What changed since').click(); await sleep(200); }],
+  ['history-small', 460, 560, 'dark', 88, 'light', async (p) => { await earlier(p); await p.keyboard.press('Control+Shift+H'); await sleep(400); }],
+  ['templates', 1160, 740, 'dark', 88, 'light', async (p) => { await run(p, 'from a template'); await p.keyboard.press('ArrowDown'); await sleep(200); }],
+  ['move', 900, 700, 'glass', 72, 'light', (p) => run(p, 'another section')],
+  ['import', 900, 700, 'dark', 88, 'light', (p) => run(p, 'import files')],
+  ['export', 900, 700, 'glass', 72, 'light', (p) => run(p, 'export this')],
+  ['turn', 900, 700, 'glass', 72, 'light', async (p) => { await page(p, 'Doppler effect'); await run(p, 'turn this plain'); }],
   ['naming', 820, 620, 'dark', 88, 'light', (p) => p.keyboard.press('Control+n')],
   ['empty', 1160, 740, 'dark', 88, 'light', (p) => p.keyboard.press('Control+w')],
 ].filter(([name]) => !only || name.includes(only));

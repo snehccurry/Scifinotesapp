@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { Ref } from '../storage/types';
-import type { AppInfo, Host, TreeChange } from './host';
+import type { AppInfo, Export, Host, Rescued, TreeChange } from './host';
 import type { Settings } from './settings';
 
 export class TauriHost implements Host {
@@ -19,14 +19,35 @@ export class TauriHost implements Host {
   minimize() { void this.win.minimize(); }
   toggleMaximize() { void this.win.toggleMaximize(); }
   close() { void this.win.close(); }
-  onClose(cb: () => Promise<void>) {
-    void this.win.onCloseRequested(async () => {
-      // A stuck save must never trap someone in the window.
-      await Promise.race([cb(), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+  onClose(cb: () => Promise<boolean>) {
+    void this.win.onCloseRequested(async (e) => {
+      if (!(await cb().catch(() => true))) e.preventDefault();
     });
   }
   setTitle(t: string) { void this.win.setTitle(t); }
   openPageWindow(page: Ref) { return invoke<void>('open_page_window', { page }); }
   focusPageWindow(page: Ref) { return invoke<boolean>('focus_page_window', { page }); }
   reveal(node: Ref) { return invoke<void>('reveal', { node }); }
+  openLink(url: string) { return invoke<void>('open_link', { url }); }
+  async pickExport(what: 'folder' | 'html' | 'pdf', name: string): Promise<Export | null> {
+    const p = await invoke<{ token: string; place: string } | null>('export_pick', { what, name });
+    if (!p) return null;
+    const { token } = p;
+    return {
+      place: p.place,
+      copy: (node) => invoke('export_copy', { token, node }),
+      text: (text) => invoke('export_text', { token, text }),
+      picture: (page, name) => invoke('export_picture', { token, page, name }),
+      attach: (page, name) => invoke('export_attach', { token, page, name }),
+      finish: () => invoke('export_finish', { token }),
+      pdf: (paper) => invoke('export_pdf', { token, paper }),
+      cancel: () => invoke('export_cancel', { token }),
+      reveal: () => invoke('export_reveal', { token }),
+    };
+  }
+  rescue = {
+    put: (words: Omit<Rescued, 'at'>) => invoke<boolean>('rescue_put', { words }),
+    drop: (key: string) => invoke<void>('rescue_drop', { key }),
+    list: () => invoke<Rescued[]>('rescue_list'),
+  };
 }

@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import type { PageDoc, PageKind, Ref, Storage } from '../storage/types';
+import type { PageDoc, PageKind, PageMeta, Ref, Storage } from '../storage/types';
 import { StoreError } from '../storage/types';
 
 export type SaveState =
@@ -7,10 +7,14 @@ export type SaveState =
   | { is: 'editing' }
   | { is: 'saving' }
   | { is: 'failed'; message: string }
-  | { is: 'conflict'; theirs: string; rev: string };
+  | { is: 'conflict'; theirs: string; rev: string }
+  /** The file is not there any more: moved, renamed or deleted by something else. */
+  | { is: 'gone' };
 
 export const SAVE_AFTER = 700;
 const RETRY_AFTER = 4000;
+/** How soon words that wait for an answer are put aside. */
+const ASIDE_AFTER = 1500;
 
 /**
  * One open page: what is on disk, what has been typed since, and the saving in between.
@@ -30,6 +34,13 @@ export class PageSession {
   private pending: (() => string) | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | null = null;
+  private missed = 0;
+  private asideDone = false;
+  /** Words that cannot be saved are given to this, so that not even a crash loses them. `null`: all is well again. */
+  onStuck: ((text: string | null) => Promise<boolean>) | null = null;
+
+  /** The words are on disk now. */
+  onSaved: (() => void) | null = null;
 
   constructor(storage: Storage, doc: PageDoc) {
     this.storage = storage;
@@ -44,11 +55,48 @@ export class PageSession {
   }
 
   get dirty() { return this.pending !== null || this.running !== null; }
+  /** Someone has to say what should happen before anything can be saved. */
+  get waits() { return this.state.value.is === 'conflict' || this.state.value.is === 'gone'; }
+  /** The words as they are on the page now, saved or not. */
+  get words() { return this.pending?.() ?? this.text; }
+
+  /** Put the unsaved words in a safe place outside the notes folder. False when even that failed. */
+  async aside(): Promise<boolean> {
+    if (!this.pending) return true;
+    this.asideDone = true;
+    return (await this.onStuck?.(this.pending()).catch(() => false)) ?? false;
+  }
+  private well() {
+    this.missed = 0;
+    if (this.asideDone) void this.onStuck?.(null).catch(() => {});
+    this.asideDone = false;
+  }
+
+  /** Save until nothing is left to save. False when some words could not be saved. */
+  async settle(): Promise<boolean> {
+    for (let i = 0; i < 5 && this.dirty && !this.waits; i++) {
+      await this.flush();
+      if (this.state.value.is === 'failed') break;
+    }
+    return !this.dirty;
+  }
+  /** Take the unsaved words away, to be saved by someone else. */
+  take(): string | null {
+    clearTimeout(this.timer);
+    const t = this.pending?.() ?? null;
+    this.pending = null;
+    this.well();
+    return t;
+  }
 
   /** Call on every edit. `read` is only called when it is time to save, so big pages stay quick to type in. */
   edit(read: () => string) {
     this.pending = read;
-    if (this.state.value.is === 'conflict') return; // wait for an answer; nothing is lost meanwhile
+    if (this.waits) { // for an answer
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => void this.aside(), ASIDE_AFTER);
+      return;
+    }
     if (this.state.value.is !== 'editing') this.state.value = { is: 'editing' };
     this.later(SAVE_AFTER);
   }
@@ -62,7 +110,7 @@ export class PageSession {
   async flush(keep = false): Promise<void> {
     clearTimeout(this.timer);
     while (this.running) await this.running;
-    if (!this.pending || this.state.value.is === 'conflict') return;
+    if (!this.pending || this.waits) return;
     const read = this.pending;
     this.pending = null;
     this.running = this.save(read, keep);
@@ -77,11 +125,18 @@ export class PageSession {
       this.text = text;
       this.rev = s.rev;
       this.state.value = this.pending ? { is: 'editing' } : { is: 'saved', at: s.at };
+      this.well();
+      this.onSaved?.();
     } catch (e) {
       this.pending ??= () => text;
       if (e instanceof StoreError && e.code === 'conflict') {
         this.state.value = { is: 'conflict', theirs: e.text!, rev: e.rev! };
+        void this.aside();
+      } else if (e instanceof StoreError && e.code === 'notFound') {
+        this.state.value = { is: 'gone' };
+        void this.aside();
       } else {
+        void this.aside();
         this.state.value = { is: 'failed', message: e instanceof Error ? e.message : String(e) };
         this.later(RETRY_AFTER);
       }
@@ -97,6 +152,7 @@ export class PageSession {
     this.rev = s.rev;
     if (choice === 'mine') {
       this.state.value = { is: 'editing' };
+      this.pending ??= () => this.text;
       await this.flush(true);
       return null;
     }
@@ -109,14 +165,48 @@ export class PageSession {
     }
     this.text = s.theirs;
     this.state.value = { is: 'saved', at: Date.now() };
+    this.well();
     return s.theirs;
+  }
+
+  /** The file is gone: put the page back, with the words that are here. It may get another name when the old one is taken. */
+  async putBack(): Promise<PageMeta | null> {
+    if (this.state.value.is !== 'gone') return null;
+    const read = this.pending ?? (() => this.text), text = read();
+    const meta = await this.storage.putBack(this.ref, text);
+    const doc = await this.storage.readPage(meta.ref);
+    this.ref = doc.ref;
+    this.text = doc.text;
+    this.rev = doc.rev;
+    this.title.value = doc.title;
+    const more = this.pending !== null && this.pending !== read;
+    if (!more) this.pending = null;
+    this.state.value = more ? { is: 'editing' } : { is: 'saved', at: doc.modified };
+    if (more) this.later(SAVE_AFTER);
+    this.well();
+    return meta;
   }
 
   /** Read the file again. Returns the new text when it changed on disk and nothing here is unsaved. */
   async refresh(): Promise<string | null> {
     if (this.dirty || this.state.value.is === 'conflict') return null;
-    const d = await this.storage.readPage(this.ref).catch(() => null);
-    if (!d || this.dirty || d.rev === this.rev) return null;
+    const ref = this.ref;
+    let d: PageDoc;
+    try {
+      d = await this.storage.readPage(ref);
+    } catch (e) {
+      // Twice in a row: the first time it may just be on its way to another name.
+      const missing = e instanceof StoreError && e.code === 'notFound' && ref === this.ref;
+      this.missed = missing ? this.missed + 1 : 0;
+      if (this.missed >= 2 && !this.dirty && this.state.value.is === 'saved') this.state.value = { is: 'gone' };
+      return null;
+    }
+    this.missed = 0;
+    if (this.dirty || ref !== this.ref) return null;
+    if (d.rev === this.rev) {
+      if (this.state.value.is === 'gone') this.state.value = { is: 'saved', at: d.modified };
+      return null;
+    }
     this.rev = d.rev;
     this.text = d.text;
     this.state.value = { is: 'saved', at: d.modified };

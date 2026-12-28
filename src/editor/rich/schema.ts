@@ -1,9 +1,15 @@
-import { Node, type Extensions } from '@tiptap/core';
+import { Extension, Node, type Extensions } from '@tiptap/core';
 import { StarterKit } from '@tiptap/starter-kit';
 import type { Embed } from '../../format/embed';
 import type { MarkdownRule } from '../../format/markdown';
 import { blockFor, type BlockContext } from '../blocks';
 import type { PageContext } from '../types';
+import { Code } from './code';
+import { findMarks } from './find';
+import { linkMarks, Wiki } from './links';
+import { Item, toggleTask, toggleTaskList } from './list';
+import { Moves } from './moves';
+import { tableExtensions, tableMarkdown } from './table';
 
 /** A picture, video, sound, 3D drawing or ink. What it looks like is up to the block registered for its type. */
 export const EmbedNode = Node.create<{ page: PageContext | null }>({
@@ -92,17 +98,43 @@ const raw = (name: string, inline: boolean) => Node.create({
 export interface RichPart { extensions?: (page: PageContext | null) => Extensions; markdown?: MarkdownRule }
 const parts: RichPart[] = [];
 export const registerRichPart = (p: RichPart) => void parts.push(p);
-export const markdownRules = () => parts.flatMap((p) => p.markdown ?? []);
+export const markdownRules = () => [tableMarkdown, ...parts.flatMap((p) => p.markdown ?? [])];
+
+/** Keys the app gives to something else are taken away from the editor, and marks that follow the words are drawn. */
+const Keys = Extension.create<{ page: PageContext | null }>({
+  name: 'scifiKeys',
+  priority: 200,
+  addOptions: () => ({ page: null }),
+  addKeyboardShortcuts() {
+    return {
+      'Mod-Enter': () => (this.editor.isActive('codeBlock') ? this.editor.commands.exitCode() : toggleTask(this.editor)),
+      'Mod-Alt-0': () => this.editor.commands.setParagraph(),
+      'Mod-Shift-9': () => toggleTaskList(this.editor),
+      'Mod-Shift-b': () => true, // the editor's own key for a quote; the app uses it for something else
+    };
+  },
+  addProseMirrorPlugins() {
+    return [linkMarks(this.options.page), findMarks()];
+  },
+});
 
 export function richExtensions(page: PageContext | null): Extensions {
   return [
     StarterKit.configure({
       underline: false, // Markdown has no underline
+      listItem: false, // ours have a box to tick
+      codeBlock: false, // ours have colours and the keys of a plain page
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       link: { openOnClick: false, autolink: true, defaultProtocol: 'https', HTMLAttributes: { target: null, rel: null } },
       dropcursor: { color: 'var(--accent)', width: 2 },
     }),
+    Item,
+    Code,
+    ...tableExtensions,
+    Wiki.configure({ page }),
     EmbedNode.configure({ page }),
+    Keys.configure({ page }),
+    Moves,
     raw('rawBlock', false),
     raw('rawInline', true),
     ...parts.flatMap((p) => p.extensions?.(page) ?? []),

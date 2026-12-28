@@ -74,4 +74,43 @@ describe('autosave', () => {
     expect(await clean.refresh()).toBe('newer');
     expect(await clean.refresh()).toBeNull();
   });
+
+  it('notices a missing file, but not the moment it is on its way to another name', async () => {
+    await s.trash(ref);
+    expect(await page.refresh()).toBeNull();
+    expect(page.state.value.is).toBe('saved');
+    await page.refresh();
+    expect(page.state.value.is).toBe('gone');
+    page.edit(() => 'typed while it was gone');
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(page.dirty).toBe(true);
+    const back = await page.putBack();
+    expect(back?.ref).toBe(ref);
+    expect(await disk()).toBe('typed while it was gone');
+    expect(page.dirty).toBe(false);
+  });
+
+  it('puts words that cannot be saved in a safe place, and takes them away once they are saved', async () => {
+    const aside: (string | null)[] = [];
+    page.onStuck = async (t) => { aside.push(t); return true; };
+    s.failSaves = new StoreError('io', 'The disk is full.');
+    page.edit(() => 'precious');
+    expect(await page.settle()).toBe(false);
+    page.edit(() => 'precious words');
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(aside.at(-1)).toBe('precious words');
+    s.failSaves = null;
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(await disk()).toBe('precious words');
+    expect(aside.at(-1)).toBeNull();
+    expect(await page.settle()).toBe(true);
+  });
+
+  it('gives its unsaved words away only once', async () => {
+    page.edit(() => 'for the new page');
+    expect(page.take()).toBe('for the new page');
+    expect(page.take()).toBeNull();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await disk()).toBe('start');
+  });
 });

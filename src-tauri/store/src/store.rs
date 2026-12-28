@@ -2,6 +2,7 @@
 
 use crate::error::{Result, StoreError};
 use crate::files::{self, created, modified};
+use crate::lock::{Guard, Lock};
 use crate::meta::{self, Card, Meta};
 use crate::names::*;
 use crate::{history, transfer};
@@ -9,6 +10,8 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 pub const PAGE_FILE: &str = "page.md";
@@ -84,44 +87,137 @@ pub struct Moved {
 pub struct Store {
     root: PathBuf,
     pub(crate) imports: HashMap<String, transfer::Import>,
+    lock: Lock,
+}
+
+/// One child of a folder, with what Windows already told us about it while listing: with thousands of pages,
+/// asking again for each file is what makes a list slow.
+pub(crate) struct Found {
+    pub name: String,
+    pub rich: bool,
+    pub created: SystemTime,
+    pub modified: SystemTime,
+    pub len: u64,
+}
+
+fn times(m: &fs::Metadata) -> (SystemTime, SystemTime) {
+    let modified = m.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+    (m.created().unwrap_or(modified), modified)
+}
+
+fn scan(dir: &Path, pages: bool) -> Vec<Found> {
+    let mut out = vec![];
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let (Ok(kind), Ok(name)) = (e.file_type(), e.file_name().into_string()) else { continue };
+        if kind.is_symlink() || check_file_name(&name).is_err() || !(kind.is_dir() || (pages && is_plain(&name))) {
+            continue;
+        }
+        let rich = pages && kind.is_dir();
+        let Ok(m) = (if rich { fs::metadata(e.path().join(PAGE_FILE)) } else { e.metadata() }) else { continue };
+        if rich && !m.is_file() {
+            continue;
+        }
+        let (created, modified) = times(&m);
+        out.push(Found { name, rich, created, modified, len: m.len() });
+    }
+    out
 }
 
 pub(crate) fn dirs(dir: &Path) -> Vec<String> {
-    names(dir, |p| p.is_dir())
-}
-
-fn names(dir: &Path, want: impl Fn(&Path) -> bool) -> Vec<String> {
-    fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()) && want(&e.path()))
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| check_file_name(n).is_ok())
-        .collect()
+    scan(dir, false).into_iter().map(|f| f.name).collect()
 }
 
 pub(crate) fn is_page(p: &Path) -> bool {
     if p.is_dir() { p.join(PAGE_FILE).is_file() } else { p.is_file() && is_plain(&p.to_string_lossy()) }
 }
 
-fn sorted(dir: &Path, m: &Meta, mut list: Vec<String>) -> Vec<String> {
-    let rank: HashMap<&String, usize> = m.order.iter().enumerate().map(|(i, n)| (n, i)).collect();
-    list.sort_by_cached_key(|n| (rank.get(n).copied().unwrap_or(usize::MAX), born(&dir.join(n)), n.clone()));
+fn sorted(m: &Meta, mut list: Vec<Found>) -> Vec<Found> {
+    let rank: HashMap<&str, usize> = m.order.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
+    list.sort_by(|a, b| {
+        let key = |f: &Found| (rank.get(f.name.as_str()).copied().unwrap_or(usize::MAX), f.created);
+        key(a).cmp(&key(b)).then_with(|| a.name.cmp(&b.name))
+    });
     list
 }
 
-fn born(p: &Path) -> u64 {
-    let f = p.join(PAGE_FILE);
-    if f.is_file() { created(&f) } else { created(p) }
+/// The pages of one section in the order people see.
+pub(crate) fn pages_of(section: &str, dir: &Path) -> Vec<(PageMeta, Found)> {
+    let m = meta::load(dir);
+    sorted(&m, scan(dir, true))
+        .into_iter()
+        .map(|f| {
+            let stem = if f.rich { f.name.as_str() } else { split_ext(&f.name).0 };
+            let meta = PageMeta {
+                r: join_ref(section, &f.name),
+                title: m.title(&f.name, stem),
+                kind: if f.rich { Kind::Rich } else { Kind::Plain },
+                id: m.ids.get(&f.name).cloned(),
+                created: files::ms(f.created),
+                modified: files::ms(f.modified),
+            };
+            (meta, f)
+        })
+        .collect()
+}
+
+/// Every notebook and section. Needs only the folder, so it can run beside a save.
+pub(crate) fn sections_of(root: &Path) -> Vec<(String, String, Meta, Vec<Found>)> {
+    let rm = meta::load(root);
+    sorted(&rm, scan(root, false))
+        .into_iter()
+        .map(|nb| {
+            let dir = root.join(&nb.name);
+            let nm = meta::load(&dir);
+            let sections = sorted(&nm, scan(&dir, false));
+            (rm.title(&nb.name, &nb.name), nb.name, nm, sections)
+        })
+        .collect()
+}
+
+pub fn tree_of(root: &Path) -> Vec<NotebookNode> {
+    let rm = meta::load(root);
+    sections_of(root)
+        .into_iter()
+        .map(|(title, nb, nm, list)| {
+            let sections = list
+                .into_iter()
+                .map(|s| {
+                    let r = join_ref(&nb, &s.name);
+                    let pages = pages_of(&r, &root.join(&nb).join(&s.name)).into_iter().map(|p| p.0).collect();
+                    SectionNode { title: nm.title(&s.name, &s.name), color: nm.colors.get(&s.name).cloned(), pages, r }
+                })
+                .collect();
+            NotebookNode { title, color: rm.colors.get(&nb).cloned(), r: nb, sections }
+        })
+        .collect()
+}
+
+/// Half-written leftovers in every notebook and section. Run once, away from the window.
+pub fn sweep(root: &Path) {
+    files::sweep_temps(root);
+    for (_, nb, _, sections) in sections_of(root) {
+        files::sweep_temps(&root.join(&nb));
+        for s in sections {
+            files::sweep_temps(&root.join(&nb).join(&s.name));
+        }
+    }
 }
 
 impl Store {
     pub fn open(root: &Path) -> Result<Store> {
         fs::create_dir_all(root)?;
         let root = fs::canonicalize(root)?;
-        files::sweep_temps(&root);
-        Ok(Store { root, imports: HashMap::new() })
+        Ok(Store { lock: Lock::new(&root), root, imports: HashMap::new() })
+    }
+
+    /// A counter that goes up after every change made through this app.
+    pub fn changes(&self) -> Arc<AtomicU64> {
+        self.lock.changes()
+    }
+
+    /// Held by everything that changes notes. Calls inside calls are fine.
+    pub(crate) fn hold(&self) -> Guard {
+        self.lock.hold()
     }
 
     pub fn root(&self) -> &Path {
@@ -168,27 +264,7 @@ impl Store {
     // ---------------------------------------------------------------- read ---
 
     pub fn tree(&self) -> Vec<NotebookNode> {
-        let rm = meta::load(&self.root);
-        sorted(&self.root, &rm, dirs(&self.root))
-            .into_iter()
-            .map(|nb| {
-                let np = self.root.join(&nb);
-                let nm = meta::load(&np);
-                let sections = sorted(&np, &nm, dirs(&np))
-                    .into_iter()
-                    .map(|s| {
-                        let r = join_ref(&nb, &s);
-                        SectionNode { title: nm.title(&s, &s), color: nm.colors.get(&s).cloned(), pages: self.pages(&r, &np.join(&s)), r }
-                    })
-                    .collect();
-                NotebookNode { title: rm.title(&nb, &nb), color: rm.colors.get(&nb).cloned(), r: nb, sections }
-            })
-            .collect()
-    }
-
-    fn pages(&self, section: &str, dir: &Path) -> Vec<PageMeta> {
-        let m = meta::load(dir);
-        sorted(dir, &m, names(dir, is_page)).into_iter().map(|n| Self::describe(section, dir, &m, &n)).collect()
+        tree_of(&self.root)
     }
 
     fn describe(section: &str, dir: &Path, m: &Meta, name: &str) -> PageMeta {
@@ -220,35 +296,35 @@ impl Store {
         Ok(PageDoc { meta, text: files::decode(&bytes).0, rev: files::rev(&bytes), format: if md { "md" } else { "txt" }.into() })
     }
 
-    /// The first words of each page of one section, for the page list. Read only when that section is shown.
-    pub fn peek(&self, section: &str) -> Result<HashMap<String, String>> {
+    /// The first words of pages, for the page list: only the ones that can be seen there.
+    pub fn peek(&self, pages: &[String]) -> Result<HashMap<String, String>> {
         use std::io::Read;
-        let dir = self.existing(section, 2)?;
         let mut out = HashMap::new();
-        for p in self.pages(section, &dir) {
+        for r in pages {
             let mut head = vec![];
-            let Ok(f) = fs::File::open(self.text_file(&p.r)?) else { continue };
+            let Some(f) = self.text_file(r).ok().and_then(|p| fs::File::open(p).ok()) else { continue };
             if f.take(600).read_to_end(&mut head).is_err() {
                 continue;
             }
             while std::str::from_utf8(&head).is_err_and(|e| e.error_len().is_none()) {
                 head.pop(); // the read stopped in the middle of a letter
             }
-            out.insert(p.r, files::decode(&head).0);
+            out.insert(r.clone(), files::decode(&head).0);
         }
         Ok(out)
     }
 
     // --------------------------------------------------------------- write ---
 
+    /// Note a newcomer in its folder's `.scifi.json`. When the file itself is already in place, a failure here is
+    /// not a failure of the whole: at worst the page shows its file name and sorts by age.
     fn add(&self, parent: &str, name: &str, card: Card, at: Option<usize>) -> Result<()> {
         let dir = self.dir_of(parent)?;
         let mut m = meta::load(&dir);
         m.put(name, card);
         if let Some(i) = at {
             // Write down the order people see now, then place the newcomer in it.
-            let all = if parent.contains('/') { names(&dir, is_page) } else { dirs(&dir) };
-            let mut order = sorted(&dir, &m, all);
+            let mut order: Vec<String> = sorted(&m, scan(&dir, parent.contains('/'))).into_iter().map(|f| f.name).collect();
             order.retain(|n| n != name);
             order.insert(i.min(order.len()), name.to_string());
             m.order = order;
@@ -267,17 +343,19 @@ impl Store {
     }
 
     pub fn create_notebook(&self, title: &str) -> Result<String> {
+        let _one = self.hold();
         let name = free_name(&self.root, &clean_name(title), "", None);
         fs::create_dir(self.root.join(&name))?;
-        self.add("", &name, Self::card(title, &name), None)?;
+        let _ = self.add("", &name, Self::card(title, &name), None);
         Ok(name)
     }
 
     pub fn create_section(&self, notebook: &str, title: &str) -> Result<String> {
+        let _one = self.hold();
         let dir = self.existing(notebook, 1)?;
         let name = free_name(&dir, &clean_name(title), "", None);
         fs::create_dir(dir.join(&name))?;
-        self.add(notebook, &name, Self::card(title, &name), None)?;
+        let _ = self.add(notebook, &name, Self::card(title, &name), None);
         Ok(join_ref(notebook, &name))
     }
 
@@ -286,6 +364,7 @@ impl Store {
     }
 
     pub(crate) fn create_page_at(&self, section: &str, title: &str, kind: Kind, text: &str, when: Option<SystemTime>) -> Result<PageMeta> {
+        let _one = self.hold();
         let dir = self.existing(section, 2)?;
         let stem = clean_name(title);
         let name = match kind {
@@ -299,7 +378,10 @@ impl Store {
                 let tmp = files::temp_beside(&dir.join("x"));
                 fs::create_dir(&tmp)?;
                 let shape = files::Shape { crlf: false, bom: false, utf8: true };
-                files::write_atomic_created(&tmp.join(PAGE_FILE), &files::encode(text, shape), when)?;
+                if let Err(e) = files::write_atomic_created(&tmp.join(PAGE_FILE), &files::encode(text, shape), when) {
+                    let _ = fs::remove_dir_all(&tmp);
+                    return Err(e);
+                }
                 let name = free_name(&dir, &stem, "", None);
                 files::rename_retry(&tmp, &dir.join(&name))?;
                 name
@@ -311,13 +393,14 @@ impl Store {
             card.title = None; // "Notes (2)" shows its number, so two pages never look the same
         }
         card.id = Some(files::unique());
-        self.add(section, &name, card, None)?;
+        let _ = self.add(section, &name, card, None);
         self.page_meta(&join_ref(section, &name))
     }
 
     /// Save the words of a page. `base` is the `rev` they were read at: if the file has changed since, nothing
     /// is written and the caller gets what is on disk. `keep` puts the replaced version in history no matter what.
     pub fn save_page(&self, r: &str, text: &str, base: Option<&str>, keep: bool) -> Result<Saved> {
+        let _one = self.hold();
         let f = self.text_file(r)?;
         let old = fs::read(&f)?;
         let rev = files::rev(&old);
@@ -326,19 +409,39 @@ impl Store {
         if now == fresh {
             return Ok(Saved { rev, at: modified(&f), changed: false });
         }
+        let conflict = |text: String, rev: String| StoreError::Conflict { message: "This page was changed outside the app.".into(), text, rev };
         if base.is_some_and(|b| b != rev) {
-            return Err(StoreError::Conflict { message: "This page was changed outside the app.".into(), text: now, rev });
+            return Err(conflict(now, rev));
         }
         let page = self.page_path(r)?;
         if !old.is_empty() {
-            history::keep(&f, &history::dir_for(&page, page.is_file()), keep || !shape.utf8)?;
+            history::keep(&f, &history::dir_for(&page, page.is_file()), keep || !shape.utf8 || much_less(&now, &fresh))?;
         }
         let bytes = files::encode(&fresh, files::Shape { utf8: true, ..shape });
-        files::write_atomic(&f, &bytes)?;
+        files::write_checked(&f, &bytes, None, || {
+            // Another program may have saved while the history was written. One more look, right before replacing.
+            let last = fs::read(&f)?;
+            if files::rev(&last) != rev { Err(conflict(files::decode(&last).0, files::rev(&last))) } else { Ok(()) }
+        })?;
         Ok(Saved { rev: files::rev(&bytes), at: modified(&f), changed: true })
     }
 
+    /// Someone was writing on a page whose file is gone, deleted or moved by another program. Put the words back
+    /// in the same place. Never replaces anything: if something is there again, the words get a free name.
+    pub fn put_back(&self, r: &str, text: &str) -> Result<PageMeta> {
+        let _one = self.hold();
+        if parts(r)?.len() != 3 {
+            return Err(StoreError::bad("That is not the right kind of item for this."));
+        }
+        let section = parent_of(r).to_string();
+        fs::create_dir_all(self.path(&section)?)?;
+        let plain = is_plain(last_of(r));
+        let stem = if plain { split_ext(last_of(r)).0 } else { last_of(r) };
+        self.create_page(&section, stem, if plain { Kind::Plain } else { Kind::Rich }, text)
+    }
+
     pub fn rename(&mut self, r: &str, title: &str) -> Result<Moved> {
+        let _one = self.hold();
         let from = self.path(r)?;
         if !from.exists() {
             return Err(StoreError::missing(format!("“{}” is no longer there.", last_of(r))));
@@ -365,7 +468,10 @@ impl Store {
             m.order.insert(i, name.clone());
         }
         if changed && (!m.is_empty() || dir.join(meta::FILE).exists()) {
-            meta::save(&dir, &mut m)?;
+            let saved = meta::save(&dir, &mut m);
+            if name == old {
+                saved?; // only the exact title was to change
+            }
         }
         let to = join_ref(&parent, &name);
         self.follow(r, &to);
@@ -374,6 +480,7 @@ impl Store {
 
     /// Move a page to a section, or a section to a notebook, or change its place in the same one.
     pub fn move_to(&mut self, r: &str, parent: &str, index: Option<usize>) -> Result<Moved> {
+        let _one = self.hold();
         let depth = parts(r)?.len();
         let from = self.existing(r, depth)?;
         let dir = if depth == 1 {
@@ -402,9 +509,12 @@ impl Store {
         let mut m = meta::load(&old_dir);
         let (card, _) = m.take(&old);
         if !same && old_dir.join(meta::FILE).exists() {
-            meta::save(&old_dir, &mut m)?;
+            let _ = meta::save(&old_dir, &mut m);
         }
-        self.add(parent, &name, card, index)?;
+        let placed = self.add(parent, &name, card, index);
+        if same {
+            placed?; // only the place was to change
+        }
         let to = join_ref(parent, &name);
         self.follow(r, &to);
         Ok(Moved { from: r.to_string(), to })
@@ -412,6 +522,7 @@ impl Store {
 
     /// A second copy of a page with everything in it, next to the first or in another section.
     pub fn copy_page(&self, r: &str, section: &str) -> Result<PageMeta> {
+        let _one = self.hold();
         let from = self.page_path(r)?;
         let dir = self.existing(section, 2)?;
         let old = last_of(r);
@@ -424,11 +535,12 @@ impl Store {
         }
         let name = free_name(&dir, stem, ext, None);
         files::rename_retry(&tmp, &dir.join(&name))?;
-        self.add(section, &name, Card { id: Some(files::unique()), ..Default::default() }, None)?;
+        let _ = self.add(section, &name, Card { id: Some(files::unique()), ..Default::default() }, None);
         self.page_meta(&join_ref(section, &name))
     }
 
     pub fn set_order(&self, parent: &str, order: Vec<String>) -> Result<()> {
+        let _one = self.hold();
         for n in &order {
             check_file_name(n)?;
         }
@@ -440,6 +552,7 @@ impl Store {
 
     /// One of the named colours in the design tokens, or none.
     pub fn set_color(&self, r: &str, color: Option<String>) -> Result<()> {
+        let _one = self.hold();
         if color.as_ref().is_some_and(|c| c.len() > 20 || !c.chars().all(|c| c.is_ascii_lowercase())) {
             return Err(StoreError::bad("That is not one of the colours."));
         }
@@ -455,6 +568,7 @@ impl Store {
 
     /// Links between pages use this id, so they still work after a page is renamed or moved.
     pub fn ensure_id(&self, r: &str) -> Result<String> {
+        let _one = self.hold();
         self.page_path(r)?;
         let dir = self.dir_of(parent_of(r))?;
         let mut m = meta::load(&dir);
@@ -470,6 +584,7 @@ impl Store {
     /// Give a plain page a folder so it can hold pictures and drawings. The .txt goes to the trash, not away,
     /// and is also the first entry in the new page's history. `md` is its text as Markdown.
     pub fn make_rich(&mut self, r: &str, md: &str) -> Result<PageMeta> {
+        let _one = self.hold();
         let from = self.page_path(r)?;
         if from.is_dir() {
             return self.page_meta(r);
@@ -480,17 +595,24 @@ impl Store {
         let title = self.page_meta(r)?.title;
         let when = fs::metadata(&from)?.created().ok();
         let tmp = files::temp_beside(&dir.join("x"));
-        fs::create_dir(&tmp)?;
-        let shape = files::Shape { crlf: false, bom: false, utf8: true };
-        files::write_atomic_created(&tmp.join(PAGE_FILE), &files::encode(md, shape), when)?;
-        let hist = dir.join(history::DIR).join(&old);
-        if hist.is_dir() {
-            copy_tree(&hist, &tmp.join(history::DIR))?;
+        let made = (|| -> Result<()> {
+            fs::create_dir(&tmp)?;
+            let shape = files::Shape { crlf: false, bom: false, utf8: true };
+            files::write_atomic_created(&tmp.join(PAGE_FILE), &files::encode(md, shape), when)?;
+            let hist = dir.join(history::DIR).join(&old);
+            if hist.is_dir() {
+                copy_tree(&hist, &tmp.join(history::DIR))?;
+            }
+            history::keep(&from, &tmp.join(history::DIR), true)
+        })();
+        if let Err(e) = made {
+            let _ = fs::remove_dir_all(&tmp);
+            return Err(e);
         }
-        history::keep(&from, &tmp.join(history::DIR), true)?;
         let name = free_name(&dir, split_ext(&old).0, "", None);
         files::rename_retry(&tmp, &dir.join(&name))?;
-        let mut m = meta::load(&dir);
+        let before = meta::load(&dir);
+        let mut m = before.clone();
         let (mut card, at) = m.take(&old);
         card.title = (title != name).then_some(title);
         card.id = card.id.or_else(|| Some(files::unique()));
@@ -498,8 +620,12 @@ impl Store {
         if let Some(i) = at {
             m.order.insert(i, name.clone());
         }
-        meta::save(&dir, &mut m)?;
-        self.trash(r)?;
+        if let Err(e) = meta::save(&dir, &mut m).and_then(|_| self.trash(r)) {
+            // The .txt could not be moved, so it stays the page. The new folder holds nothing that is not in it.
+            let _ = fs::remove_dir_all(dir.join(&name));
+            let _ = meta::save(&dir, &mut before.clone());
+            return Err(e);
+        }
         let to = join_ref(&section, &name);
         self.follow(r, &to);
         self.page_meta(&to)
@@ -515,6 +641,12 @@ impl Store {
             }
         }
     }
+}
+
+/// More than a third of a page went in one save: select all and one key is enough. Keep what was there, even if
+/// a version was kept a minute ago.
+fn much_less(before: &str, after: &str) -> bool {
+    before.len() > after.len() + 200 && after.len() * 3 < before.len() * 2
 }
 
 /// Copy a file or a folder. Hidden names (history, temporary files) stay behind unless the folder itself is one.

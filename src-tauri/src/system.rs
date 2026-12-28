@@ -1,0 +1,97 @@
+//! The few things asked of Windows itself: open a web address, show a file in File Explorer, a plain message box.
+
+use scifi_store::{Result, StoreError};
+use std::path::Path;
+
+/// Paths inside the app start with `\\?\` so they may be long. Other programs do not all know that form.
+pub fn plain(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    match s.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => s.trim_start_matches(r"\\?\").to_string(),
+    }
+}
+
+/// Web and mail addresses only. Anything else could start a program.
+fn checked(url: &str) -> Result<String> {
+    let low = url.trim().to_ascii_lowercase();
+    let ok = ["https://", "http://", "mailto:"].iter().any(|s| low.len() > s.len() && low.starts_with(s));
+    let clean = url.trim().chars().all(|c| !c.is_control() && !c.is_whitespace() && !matches!(c, '"' | '<' | '>' | '\\' | '^' | '`' | '|'));
+    if !ok || !clean || url.len() > 4000 {
+        return Err(StoreError::bad("Only web and mail addresses can be opened."));
+    }
+    Ok(url.trim().to_string())
+}
+
+#[cfg(windows)]
+mod win {
+    use std::ffi::c_void;
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        pub fn ShellExecuteW(window: *mut c_void, verb: *const u16, file: *const u16, args: *const u16, dir: *const u16, show: i32) -> isize;
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        pub fn MessageBoxW(window: *mut c_void, text: *const u16, title: *const u16, kind: u32) -> i32;
+    }
+    pub fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().filter(|c| *c != 0).chain([0]).collect()
+    }
+}
+
+#[cfg(windows)]
+pub fn open_link(url: &str) -> Result<()> {
+    let (verb, file) = (win::wide("open"), win::wide(&checked(url)?));
+    let none = std::ptr::null();
+    // SAFETY: both strings end in a zero and live until the call returns; every other argument may be empty.
+    let r = unsafe { win::ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), none, none, 1) };
+    if r > 32 { Ok(()) } else { Err(StoreError::io("Windows has no app to open this address with.")) }
+}
+
+#[cfg(windows)]
+pub fn message(text: &str) {
+    let (text, title) = (win::wide(text), win::wide("Sci-fi Notes"));
+    // SAFETY: both strings end in a zero and live until the box is closed. 0x30 is a warning with one button.
+    unsafe { win::MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), 0x30) };
+}
+
+#[cfg(windows)]
+pub fn reveal(p: &Path) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", plain(p))).spawn()?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn open_link(url: &str) -> Result<()> {
+    checked(url).and(Err(StoreError::io("Not on this system yet.")))
+}
+#[cfg(not(windows))]
+pub fn message(text: &str) {
+    eprintln!("{text}");
+}
+#[cfg(not(windows))]
+pub fn reveal(_: &Path) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_web_and_mail_addresses_leave_the_app() {
+        for ok in ["https://example.org/a?b=c&d=%20#e", "HTTP://example.org", "mailto:someone@example.org"] {
+            assert!(checked(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "https://", "file:///C:/Windows/notepad.exe", "C:\\Windows\\notepad.exe", "notepad", "javascript:alert(1)", "ms-settings:", "https://a.b/\" & calc", "https://a b", "\\\\server\\x", "https://a.b/\nx"] {
+            assert!(checked(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn paths_for_other_programs() {
+        assert_eq!(plain(Path::new(r"\\?\C:\Notes\a.txt")), r"C:\Notes\a.txt");
+        assert_eq!(plain(Path::new(r"\\?\UNC\server\notes\a.txt")), r"\\server\notes\a.txt");
+    }
+}

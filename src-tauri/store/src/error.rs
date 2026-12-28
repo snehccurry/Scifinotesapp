@@ -24,6 +24,13 @@ impl StoreError {
     pub fn missing(m: impl Into<String>) -> Self {
         StoreError::NotFound { message: m.into() }
     }
+    /// What to tell a person.
+    pub fn text(&self) -> &str {
+        match self {
+            Self::BadRef { message } | Self::NotFound { message } | Self::Conflict { message, .. } => message,
+            Self::PlainPage { message } | Self::Cancelled { message } | Self::Io { message } => message,
+        }
+    }
     pub fn io(m: impl Into<String>) -> Self {
         StoreError::Io { message: m.into() }
     }

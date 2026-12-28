@@ -1,0 +1,18 @@
+{
+  "about": "What both sides must agree on: src/core/words.ts and src-tauri/store/src/words.rs. `md` or `txt` is a page, `text` what can be read on it, `tags` the tags in it.",
+  "cases": [
+    { "md": "# Waves\n\nWords with **bold**, *italic*, ~~gone~~ and `code`.\n", "text": "Waves\n\nWords with bold, italic, gone and code.", "tags": [] },
+    { "md": "About #physics and #exam/2026, (#to-do) but not a#b, #5 or `#code`.", "text": "About #physics and #exam/2026, (#to-do) but not a#b, #5 or #code.", "tags": ["physics", "exam/2026", "to-do"] },
+    { "md": "- [x] read #book\n- [ ] write\n  1. first\n> quoted #idea", "text": "read #book\nwrite\nfirst\nquoted #idea", "tags": ["book", "idea"] },
+    { "md": "```python\n# not a heading, #nottag\nx = a * b\n```\nafter", "text": "# not a heading, #nottag\nx = a * b\nafter", "tags": [] },
+    { "md": "![A swing](files/a.png)<!--scifi {\"width\":60,\"x\":\"#no\"}-->\n\n[Next *one*](../Next/page.md#p=abc) and [site](https://example.org \"T\")", "text": "A swing\n\nNext one and site", "tags": [] },
+    { "md": "| a | b \\| c |\n| - | -: |\n| #one | 2 |", "text": "a  b | c\n#one  2", "tags": ["one"] },
+    { "md": "5 \\* 3 \\#no 2 * 3 snake_case \\_x and _so_\\\nnext", "text": "5 * 3 #no 2 * 3 snake_case _x and so\nnext", "tags": [] },
+    { "md": "**Note:**&#116;his &#32; AT&T &#0; &#99999999; \\&amp;\n&#32;   deep", "text": "Note:this   AT&T &#0; &#99999999; &amp;\n    deep", "tags": [] },
+    { "md": "see [[Wave equation]] and [[Optics|light]]", "text": "see Wave equation and light", "tags": [] },
+    { "md": "---\ntitle: Hi\n---\nBody #ok", "text": "Body #ok", "tags": ["ok"] },
+    { "md": "Größe #größe #काम #100% #a1", "text": "Größe #größe #काम #100% #a1", "tags": ["größe", "काम", "a1"] },
+    { "txt": "SHM: #physics\n    F = -kx  * not bold *\n#include <stdio.h>\ncolour #3ff0ff and #face", "text": "SHM: #physics\n    F = -kx  * not bold *\n#include <stdio.h>\ncolour #3ff0ff and #face", "tags": ["physics", "face"] },
+    { "txt": "see [[Wave equation]]", "text": "see [[Wave equation]]", "tags": [] }
+  ]
+}

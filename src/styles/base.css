@@ -71,6 +71,7 @@ kbd {
 
 .grow { flex: 1; align-self: stretch; min-width: 0; }
 .hint { color: var(--muted); padding: var(--s2) var(--s3); }
+.hint.is-flush { padding-inline: 0; }
 
 ::-webkit-scrollbar { width: 11px; height: 11px; }
 ::-webkit-scrollbar-thumb { background: var(--line); background-clip: padding-box; border: 3px solid transparent; border-radius: 6px; }
@@ -93,6 +94,17 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 7px; height
 [data-color="lime"] { --tag: var(--c-lime); }
 [data-color="sky"] { --tag: var(--c-sky); }
 
+/* Only for screen readers */
+.for-readers { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 @media (forced-colors: active) {
   .row.is-here, .tab.is-here, .hit[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* What goes on paper is drawn beside the app and only seen by the printer (features/exchange). */
+#print { display: none; }
+@media print {
+  html, body { height: auto; overflow: visible; background: #fff; text-shadow: none; }
+  body > :not(#print) { display: none !important; }
+  #print { display: block; }
 }

@@ -53,7 +53,9 @@ pub fn save(dir: &Path, m: &mut Meta) -> Result<()> {
         }
     }
     m.v = 1;
-    let gone = |n: &String| dir.join(n).symlink_metadata().is_err();
+    // One listing instead of a question for every name: a section can hold thousands of pages.
+    let there: std::collections::HashSet<String> = fs::read_dir(dir)?.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+    let gone = |n: &String| !there.contains(n);
     m.order.retain(|n| !gone(n));
     m.titles.retain(|n, _| !gone(n));
     m.ids.retain(|n, _| !gone(n));

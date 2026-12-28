@@ -1,12 +1,14 @@
 import { signal } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { App } from '../core/app';
 import { keysOf } from '../core/commands';
 import { depthOf, parentOf } from '../core/names';
 import type { NotebookNode, PageMeta, Ref, SectionNode } from '../storage/types';
+import { dropClass, nudge, startDrag, wasDragged } from './drag';
 import { Icon } from './Icon';
 import { showMenu, type MenuItem } from './Menu';
 import { NameField } from './NameField';
+import { slots } from './slots';
 
 export const COLORS = ['cyan', 'violet', 'rose', 'amber', 'lime', 'sky'];
 const LONG_PRESS = 450;
@@ -24,12 +26,16 @@ function rowKeys(e: KeyboardEvent) {
 }
 
 function editKeys(app: App, r: Ref, e: KeyboardEvent) {
+  const by = e.altKey && { ArrowUp: -1, ArrowDown: 1 }[e.key];
   if (e.key === 'F2') app.renaming.value = r;
   else if (e.key === 'Delete') void app.remove(r);
+  else if (by) void nudge(app, r, by as 1 | -1).then(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-ref="${CSS.escape(r)}"]`)?.focus()));
   else return;
   e.preventDefault();
   e.stopPropagation();
 }
+/** What a menu of a notebook, section or page has besides its own lines. */
+const extra = (app: App, r: Ref): MenuItem[] => slots.nodeMenu.flatMap((m) => m.items(app, r));
 
 export function Notebooks({ app }: { app: App }) {
   const menu = (e: MouseEvent, n: NotebookNode | SectionNode) => {
@@ -40,7 +46,9 @@ export function Notebooks({ app }: { app: App }) {
       'line',
       ...(isSection ? [{ colors: COLORS, now: n.color, pick: (c: string | null) => void app.storage.setColor(n.ref, c).then(() => app.reload()) }, 'line' as const] : []),
       { label: 'Rename', icon: 'rename', keys: 'F2', run: () => { app.renaming.value = n.ref; } },
+      ...extra(app, n.ref),
       { label: 'Show in File Explorer', icon: 'folder', run: () => void app.host.reveal(n.ref) },
+      'line',
       { label: 'Move to trash', icon: 'trash', keys: 'Delete', danger: true, run: () => void app.remove(n.ref) },
     ] satisfies MenuItem[]);
   };
@@ -61,7 +69,8 @@ export function Notebooks({ app }: { app: App }) {
           };
           return (
             <div key={nb.ref} role="group" aria-label={nb.title}>
-              <div class="row is-notebook" data-row role="button" tabIndex={0} aria-expanded={!shut} onClick={flip} onContextMenu={(e) => menu(e, nb)}
+              <div class={`row is-notebook${dropClass(nb.ref)}`} data-row data-ref={nb.ref} role="button" tabIndex={0} aria-expanded={!shut} onClick={() => wasDragged() || flip()} onContextMenu={(e) => menu(e, nb)}
+                onPointerDown={(e) => app.renaming.value !== nb.ref && startDrag(app, e, nb.ref, nb.title)}
                 onKeyDown={(e) => {
                   if (e.target !== e.currentTarget) return;
                   if (e.key === 'Enter' || e.key === ' ' || (e.key === 'ArrowRight' && shut) || (e.key === 'ArrowLeft' && !shut)) { e.preventDefault(); flip(); }
@@ -70,13 +79,14 @@ export function Notebooks({ app }: { app: App }) {
                 <Icon name="chevron" size={12} />{title(nb)}
               </div>
               {!shut && nb.sections.map((s) => (
-                <div key={s.ref} class={`row is-section${s.ref === here ? ' is-here' : ''}`} data-row data-color={s.color ?? undefined} role="button" tabIndex={0} aria-current={s.ref === here || undefined}
-                  onClick={() => app.showSection(s.ref)} onContextMenu={(e) => menu(e, s)}
+                <div key={s.ref} class={`row is-section${s.ref === here ? ' is-here' : ''}${dropClass(s.ref)}`} data-row data-ref={s.ref} data-color={s.color ?? undefined} role="button" tabIndex={0} aria-current={s.ref === here || undefined}
+                  onClick={() => wasDragged() || app.showSection(s.ref)} onContextMenu={(e) => menu(e, s)}
+                  onPointerDown={(e) => app.renaming.value !== s.ref && startDrag(app, e, s.ref, s.title)}
                   onKeyDown={(e) => {
                     if (e.target !== e.currentTarget) return;
                     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); app.showSection(s.ref); } else editKeys(app, s.ref, e);
                   }}>
-                  <i class="tag" />{title(s)}<span class="count" aria-label={`${s.pages.length} pages`}>{s.pages.length || ''}</span>
+                  <i class="tag" />{title(s)}<span class="count" aria-label={s.pages.length === 1 ? '1 page' : `${s.pages.length} pages`}>{s.pages.length || ''}</span>
                 </div>
               ))}
               {!shut && !nb.sections.length && <button type="button" class="row is-hint" onClick={() => void app.newSection(nb.ref)}>Add a section</button>}
@@ -93,14 +103,44 @@ export function Notebooks({ app }: { app: App }) {
 const STAMP = /^— \d\d \p{L}+ \d{4}, \d\d:\d\d —\s*(?=\S)/u;
 const firstWords = (t: string | undefined) => (t ?? '').replace(STAMP, '').replace(/<!--.*?-->/g, '').replace(/^---\n[\s\S]*?\n---\n/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[ \t]*(#{1,6}|>|[-*+]|```\w*)[ \t]*/gm, '').replace(/[*_`\\]|<br>/g, '').trim().replace(/:?\s*\n\s*/g, ' · ').replace(/\s+/g, ' ').slice(0, 140);
 
+/** Rows have one height, so a section with thousands of pages only draws the ones that can be seen. */
+export const ROW = 52;
+const SPARE = 8;
+
 export function Pages({ app }: { app: App }) {
-  const sec = app.sectionNode.value, open = app.active.value?.session.ref;
+  const sec = app.sectionNode.value, open = app.active.value?.session.ref, pages = sec?.pages ?? [];
   const press = useRef<{ timer?: ReturnType<typeof setTimeout>; held: boolean }>({ held: false });
   const click = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const picker = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => { list.current?.querySelector('.is-here')?.scrollIntoView({ block: 'nearest' }); }, [open, sec?.ref, sec?.pages.length]);
+  const [seen, setSeen] = useState({ from: 0, to: 30 }), focusOn = useRef<number | null>(null);
+  const look = () => {
+    const l = list.current;
+    if (!l) return;
+    const from = Math.max(0, Math.floor(l.scrollTop / ROW) - SPARE), to = Math.ceil((l.scrollTop + (l.clientHeight || 1200)) / ROW) + SPARE;
+    if (from !== seen.from || to !== seen.to) setSeen({ from, to });
+  };
+  /** Bring a row into view by its number: it may not be drawn yet. */
+  const show = (i: number) => {
+    const l = list.current;
+    if (!l || i < 0) return;
+    if (i * ROW < l.scrollTop) l.scrollTop = i * ROW;
+    else if ((i + 1) * ROW > l.scrollTop + l.clientHeight) l.scrollTop = (i + 1) * ROW - l.clientHeight + 8;
+  };
+  useLayoutEffect(() => { show(pages.findIndex((p) => p.ref === open)); look(); }, [open, sec?.ref, pages.length]);
+  useLayoutEffect(() => {
+    if (focusOn.current === null) return;
+    const row = list.current?.querySelector<HTMLElement>(`[data-i="${focusOn.current}"]`);
+    if (row) { focusOn.current = null; row.focus(); }
+  });
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined' || !list.current) return;
+    const o = new ResizeObserver(look);
+    o.observe(list.current);
+    return () => o.disconnect();
+  }, [seen]);
   useEffect(() => () => { clearTimeout(press.current.timer); clearTimeout(click.current); }, []);
+  const drawn = pages.slice(seen.from, seen.to);
+  useEffect(() => { void app.peekAt(drawn.map((p) => p.ref)); }, [drawn.map((p) => p.ref).join('|'), app.tree.value]);
 
   const menu = (e: MouseEvent, p: PageMeta) => showMenu(e, p.title, [
     { label: 'Open', icon: 'page', run: () => void app.openPage(p.ref) },
@@ -109,7 +149,9 @@ export function Pages({ app }: { app: App }) {
     'line',
     { label: 'Rename', icon: 'rename', keys: 'F2', run: () => { app.renaming.value = p.ref; } },
     { label: 'Duplicate', icon: 'copy', run: () => void app.duplicate(p.ref) },
+    ...extra(app, p.ref),
     { label: 'Show in File Explorer', icon: 'folder', run: () => void app.host.reveal(p.ref) },
+    'line',
     { label: 'Move to trash', icon: 'trash', keys: 'Delete', danger: true, run: () => void app.remove(p.ref) },
     'line',
     { label: 'Single click opens a new tab', checked: app.settings.value.clickNewTab, run: () => app.set({ clickNewTab: !app.settings.value.clickNewTab }) },
@@ -119,12 +161,13 @@ export function Pages({ app }: { app: App }) {
   const down = (e: PointerEvent, p: PageMeta) => {
     clearTimeout(press.current.timer);
     press.current.held = false;
-    if (e.button !== 0) return;
+    if (e.button !== 0 || app.renaming.value === p.ref) return;
     press.current.timer = setTimeout(() => { press.current.held = true; void app.openPage(p.ref, { newTab: true }); }, LONG_PRESS);
+    startDrag(app, e, p.ref, p.title, up);
   };
   const up = () => clearTimeout(press.current.timer);
   const pick = (e: MouseEvent, p: PageMeta) => {
-    if (press.current.held) return;
+    if (press.current.held || wasDragged()) return;
     clearTimeout(click.current);
     if (e.ctrlKey || e.detail === 2) return void app.openPage(p.ref, { newTab: true });
     if (e.detail > 2) return;
@@ -132,23 +175,34 @@ export function Pages({ app }: { app: App }) {
     if (e.detail === 0 || app.settings.value.clickNewTab || app.tabs.value.some((t) => t.session.ref === p.ref)) go();
     else click.current = setTimeout(go, 230); // it may still become a double-click
   };
+  const keys = (e: KeyboardEvent) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-i]'), page = Math.max(1, Math.floor((list.current?.clientHeight ?? 300) / ROW) - 1);
+    const by = { ArrowDown: 1, ArrowUp: -1, Home: -1e9, End: 1e9, PageDown: page, PageUp: -page }[e.key];
+    if (!by || !row || e.ctrlKey || e.altKey || e.target !== row) return;
+    e.preventDefault();
+    const i = Math.max(0, Math.min(pages.length - 1, Number(row.dataset.i) + by));
+    focusOn.current = i;
+    show(i);
+    look();
+    setSeen((s) => ({ ...s }));
+  };
 
   const newMenu = (e: MouseEvent) => showMenu(e.currentTarget as HTMLElement, 'New', [
     { label: 'Page', icon: 'page', keys: keysOf('page.new'), run: () => void app.newPage('rich') },
     { label: 'Plain page', icon: 'plain', keys: keysOf('page.newPlain'), run: () => void app.newPage('plain') },
-    'line',
-    { label: 'Import .txt or .md', icon: 'import', run: () => picker.current?.click() },
+    ...slots.newMenu.flatMap((m) => m.items(app, sec!.ref)),
   ]);
 
   return (
     <section class="pages" aria-label="Pages">
       <header>
         <h2 data-color={sec?.color ?? undefined}><i class="tag" />{sec?.title ?? 'Pages'}</h2>
-        {sec && <button type="button" class="tool" title="New page or import" aria-label="New page or import" aria-haspopup="menu" onClick={newMenu}><Icon name="more" /></button>}
+        {sec && <button type="button" class="tool" title="New page, template or import" aria-label="New page, template or import" aria-haspopup="menu" onClick={newMenu}><Icon name="more" /></button>}
       </header>
-      <div class="rows" ref={list} onKeyDown={rowKeys}>
-        {sec?.pages.map((p) => (
-          <div key={p.ref} class={`row is-page${p.ref === open ? ' is-here' : ''}`} data-row role="button" tabIndex={0} aria-current={p.ref === open ? 'page' : undefined}
+      <div class="rows" ref={list} onKeyDown={keys} onScroll={look} role="list" aria-label={sec ? `Pages in ${sec.title}` : 'Pages'}>
+        {seen.from > 0 && <div style={{ height: `${Math.min(seen.from, pages.length) * ROW}px` }} />}
+        {drawn.map((p, k) => (
+          <div key={p.ref} class={`row is-page${p.ref === open ? ' is-here' : ''}${dropClass(p.ref)}`} data-row data-i={seen.from + k} data-ref={p.ref} role="listitem" aria-posinset={seen.from + k + 1} aria-setsize={pages.length} tabIndex={0} aria-current={p.ref === open ? 'page' : undefined}
             onPointerDown={(e) => down(e, p)} onPointerUp={up} onPointerLeave={up} onPointerCancel={up}
             onClick={(e) => pick(e, p)} onAuxClick={(e) => { if (e.button === 1) void app.openPage(p.ref, { newTab: true }); }} onContextMenu={(e) => { up(); menu(e, p); }}
             onKeyDown={(e) => {
@@ -160,18 +214,15 @@ export function Pages({ app }: { app: App }) {
               {app.renaming.value === p.ref
                 ? <NameField value={p.title} label="Page name" onDone={(v) => { app.renaming.value = null; if (v !== null) void app.rename(p.ref, v); }} />
                 : <span class="row-title">{p.title}</span>}
-              <small>{firstWords(app.peeks.value[p.ref]) || 'Empty'}</small>
+              <small>{app.peeks.value[p.ref] === undefined ? '' : firstWords(app.peeks.value[p.ref]) || 'Empty'}</small>
             </span>
           </div>
         ))}
-        {sec && !sec.pages.length && <p class="hint">No pages in this section yet.</p>}
+        {seen.to < pages.length && <div style={{ height: `${(pages.length - seen.to) * ROW}px` }} />}
+        {sec && !pages.length && <p class="hint">No pages in this section yet.</p>}
       </div>
       <footer>
         <button type="button" class="quiet" disabled={!sec} onClick={() => void app.newPage()} title={`New page  (${keysOf('page.new')})`}><Icon name="plus" />Page</button>
-        <input ref={picker} type="file" accept=".txt,.md,.markdown" multiple hidden aria-hidden="true" onChange={(e) => {
-          void app.importText([...(e.currentTarget.files ?? [])]);
-          e.currentTarget.value = '';
-        }} />
       </footer>
     </section>
   );

@@ -1,21 +1,30 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod exchange;
 mod media;
 mod settings;
+mod system;
 mod windows;
 
-use scifi_store::store::Kind;
+use scifi_store::search::Index;
+use scifi_store::store::{sweep, Kind};
 use scifi_store::Store;
 use settings::Settings;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::Manager;
 
 pub struct App {
+    /// Everything that changes notes goes through here, one at a time.
     store: Mutex<Store>,
+    /// The same folder, only for looking: pictures, the page list, search and exports never wait for a save.
+    reader: Store,
+    index: Mutex<Index>,
+    changes: Arc<AtomicU64>,
+    exports: Mutex<HashMap<String, exchange::Job>>,
     settings: Mutex<Settings>,
     settings_dir: PathBuf,
     /// Which page each page window shows, by window label.
@@ -27,6 +36,12 @@ pub struct App {
 impl App {
     pub fn settings(&self) -> MutexGuard<'_, Settings> {
         self.settings.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub fn index(&self) -> MutexGuard<'_, Index> {
+        self.index.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub fn unsaved(&self) -> PathBuf {
+        self.settings_dir.join("unsaved")
     }
     pub fn pages(&self) -> MutexGuard<'_, HashMap<String, String>> {
         self.pages.lock().unwrap_or_else(|e| e.into_inner())
@@ -48,7 +63,12 @@ const WELCOME: &str = include_str!("welcome.md");
 
 fn main() {
     let notes = notes_folder();
-    let store = Store::open(&notes).unwrap_or_else(|e| panic!("Could not open {}: {e}", notes.display()));
+    // Without a word the app would just not appear, for example when the notes are on a drive that is not connected.
+    let open = || Store::open(&notes);
+    let (store, reader) = match open().and_then(|a| Ok((a, open()?))) {
+        Ok(two) => two,
+        Err(e) => return system::message(&format!("Your notes folder could not be opened.\n\n{}\n\n{}\n\nCheck that the drive is connected and that you may open this folder, then start the app again.", notes.display(), e.text())),
+    };
     let settings_dir = settings::dir();
     let mut now = settings::load(&settings_dir, &notes);
     let first_run = store.tree().is_empty();
@@ -63,10 +83,16 @@ fn main() {
         }
     }
     settings::save(&settings_dir, &now);
+    let root = reader.root().to_path_buf();
+    std::thread::spawn(move || sweep(&root));
 
     tauri::Builder::default()
         .manage(App {
+            index: Mutex::new(Index::new(reader.root())),
+            changes: store.changes(),
             store: Mutex::new(store),
+            reader,
+            exports: Mutex::default(),
             settings: Mutex::new(now),
             settings_dir,
             pages: Mutex::default(),
@@ -75,7 +101,7 @@ fn main() {
         })
         .register_asynchronous_uri_scheme_protocol("media", |ctx, req, done| {
             let app = ctx.app_handle().clone();
-            tauri::async_runtime::spawn_blocking(move || done.respond(media::serve(&app.state::<App>().store, "http://tauri.localhost", &req)));
+            tauri::async_runtime::spawn_blocking(move || done.respond(media::serve(&app.state::<App>().reader, "http://tauri.localhost", &req)));
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
@@ -90,6 +116,23 @@ fn main() {
             commands::make_rich,
             commands::read_page,
             commands::save_page,
+            commands::put_back,
+            commands::search,
+            commands::tags,
+            commands::backlinks,
+            commands::rescue_put,
+            commands::rescue_drop,
+            commands::rescue_list,
+            commands::open_link,
+            exchange::export_pick,
+            exchange::export_copy,
+            exchange::export_text,
+            exchange::export_picture,
+            exchange::export_attach,
+            exchange::export_finish,
+            exchange::export_cancel,
+            exchange::export_pdf,
+            exchange::export_reveal,
             commands::ensure_id,
             commands::rename,
             commands::move_to,

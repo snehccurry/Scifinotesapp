@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { signal } from '@preact/signals';
 import type { App, Tab } from '../core/app';
 import type { SaveState } from '../core/session';
 import { plainEditor } from '../editor/plain/plain';
@@ -9,12 +10,17 @@ import { slots } from './slots';
 
 /** The editor of each open tab, for features that work on the page in front. */
 export const editors = new Map<number, PageEditor>();
+/** Goes up when an editor was made or closed. */
+export const editorsChanged = signal(0);
+export const editorOf = (tab: Tab | null | undefined) => (tab ? editors.get(tab.key) : undefined);
+/** How often the page in front looks whether another program changed its file. */
+const LOOK_EVERY = 3000;
 
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 function SaveMark({ state }: { state: SaveState }) {
-  const [text, bad] = state.is === 'failed' ? ['Not saved yet', true] : state.is === 'conflict' ? ['Waiting for you', true] : state.is === 'saved' ? [state.at ? `Saved ${clock.format(state.at)}` : 'Saved', false] : ['Editing', false];
+  const [text, bad] = state.is === 'failed' ? ['Not saved yet', true] : state.is === 'conflict' || state.is === 'gone' ? ['Waiting for you', true] : state.is === 'saved' ? [state.at ? `Saved ${clock.format(state.at)}` : 'Saved', false] : ['Editing', false];
   return <span class={`save-mark${bad ? ' is-bad' : ''}`} data-state={state.is}>{text}</span>;
 }
 
@@ -32,21 +38,32 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
     const ed = make({
       text: session.text,
       label: 'Page text',
-      page: { ref: () => session.ref, storage: app.storage, fileUrl: (n) => app.storage.fileUrl(session.ref, n) },
+      page: {
+        ref: () => session.ref,
+        storage: app.storage,
+        fileUrl: (n) => app.storage.fileUrl(session.ref, n),
+        target: (href) => app.follow(session.ref, href),
+        address: (to) => app.address(session.ref, to),
+      },
       onEdit: (read) => session.edit(read),
     });
     host.current.replaceChildren(ed.dom);
     editor.current = ed;
     editors.set(tab.key, ed);
-    return () => { editors.delete(tab.key); ed.destroy(); };
+    editorsChanged.value++;
+    return () => { editors.delete(tab.key); ed.destroy(); editorsChanged.value++; };
   }, [seen, session]);
 
-  // Come back to a page that another app may have changed.
+  // Another app may have changed the page: look when the window is used again, and now and then while it is seen.
   useEffect(() => {
     const look = () => void session.refresh().then((t) => { if (t !== null) editor.current?.setText(t); });
     addEventListener('focus', look);
-    return () => removeEventListener('focus', look);
-  }, [session]);
+    const timer = here ? setInterval(() => { if (document.visibilityState === 'visible') look(); }, LOOK_EVERY) : undefined;
+    return () => { removeEventListener('focus', look); clearInterval(timer); };
+  }, [session, here]);
+  // A page this one links to may have a new name, or be gone.
+  const tree = app.tree.value;
+  useEffect(() => editor.current?.freshLinks(), [tree]);
 
   const want = app.wantTitle.value === tab.key;
   useLayoutEffect(() => {
@@ -87,12 +104,20 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
           <button type="button" onClick={() => void session.resolve('theirs').then((t) => t !== null && editor.current?.setText(t)).catch((e) => app.tell(app.words(e), { tone: 'bad' }))}>Use the other one</button>
         </div>
       )}
+      {state.is === 'gone' && (
+        <div class="banner" role="alert">
+          <Icon name="alert" /><p>This page’s file is gone: it was moved, renamed or deleted outside the app. Your words are still here.</p>
+          <button type="button" onClick={() => void app.putBack(tab)}>Make the page again</button>
+          <button type="button" onClick={() => void app.closeTab(tab.key)}>Close it</button>
+        </div>
+      )}
       {state.is === 'failed' && (
         <div class="banner" role="alert">
           <Icon name="alert" /><p>{state.message} Your words are still here, and saving will be tried again.</p>
           <button type="button" onClick={() => void session.flush()}>Try now</button>
         </div>
       )}
+      {here && slots.pageBars.map((b) => <b.view key={b.id} app={app} tab={tab} />)}
       <div class="page-scroll">
         <div class="page-column">
           <textarea ref={title} class="page-title" rows={1} aria-label="Page title" maxLength={200} spellcheck={false} defaultValue={shown} onInput={fit} onBlur={() => void rename()}
@@ -108,6 +133,7 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
             {slots.pageTools.map((t) => <t.view key={t.id} app={app} tab={tab} />)}
           </div>
           <div class="page-body" ref={host} />
+          {here && slots.pageFoot.map((f) => <f.view key={f.id} app={app} tab={tab} />)}
         </div>
       </div>
     </section>

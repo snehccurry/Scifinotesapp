@@ -1,5 +1,8 @@
 import { cleanName, depthOf, follow, isInside, isPlainName, joinRef, lastOf, parentOf, splitExt } from '../core/names';
-import type { AddFileOptions, FileInfo, FileKind, NotebookNode, PageDoc, PageKind, PageMeta, Ref, Storage, TrashItem, Version } from './types';
+import { findAll, finder } from '../core/find';
+import { byTitle, pageAt, pagesOf, placeOf } from '../core/links';
+import { readWords, type Words } from '../core/words';
+import type { AddFileOptions, FileInfo, FileKind, NotebookNode, PageDoc, PageKind, PageMeta, Part, Ref, SearchLine, SearchQuery, SearchResults, Storage, TagCount, TrashItem, Version } from './types';
 import { StoreError } from './types';
 
 interface Node { ref: Ref; title: string; color: string | null; order: number; page?: Page }
@@ -23,6 +26,8 @@ export class MemoryStorage implements Storage {
   private n = 0;
   /** Tests can make the next save fail, as a full disk would. */
   failNextSave: StoreError | null = null;
+  /** The same for every save until it is null again. */
+  failSaves: StoreError | null = null;
 
   private uid() { return `m${(++this.n).toString(36)}`; }
   private rev(t: string) { return `${t.length}-${[...t].reduce((h, c) => (Math.imul(h, 31) + c.codePointAt(0)!) | 0, 7) >>> 0}`; }
@@ -68,9 +73,8 @@ export class MemoryStorage implements Storage {
       sections: this.kids(nb.ref).map((s) => ({ ref: s.ref, title: s.title, color: s.color, pages: this.kids(s.ref).map((p) => this.meta(p)) })),
     }));
   }
-  async peek(section: Ref) {
-    this.get(section, 2);
-    return Object.fromEntries(this.kids(section).map((p) => [p.ref, p.page!.text.slice(0, 600)]));
+  async peek(pages: Ref[]) {
+    return Object.fromEntries(pages.flatMap((r) => { const p = this.nodes.get(r)?.page; return p ? [[r, p.text.slice(0, 600)]] : []; }));
   }
   async createNotebook(title: string) {
     const name = this.free('', cleanName(title), '');
@@ -114,6 +118,7 @@ export class MemoryStorage implements Storage {
   }
   async savePage(page: Ref, text: string, base: string | null, keep = false) {
     const p = this.page(page);
+    if (this.failSaves) throw this.failSaves;
     if (this.failNextSave) {
       const e = this.failNextSave;
       this.failNextSave = null;
@@ -130,6 +135,13 @@ export class MemoryStorage implements Storage {
     p.text = text;
     p.modified = Date.now();
     return { rev: this.rev(text), at: p.modified, changed: true };
+  }
+  async putBack(page: Ref, text: string) {
+    const [nb, sec, name] = page.split('/');
+    if (!name) throw new StoreError('badRef', 'That is not the right kind of item for this.');
+    if (!this.nodes.has(nb)) this.put(nb, nb);
+    if (!this.nodes.has(`${nb}/${sec}`)) this.put(`${nb}/${sec}`, sec);
+    return this.createPage(`${nb}/${sec}`, isPlainName(name) ? splitExt(name)[0] : name, isPlainName(name) ? 'plain' : 'rich', text);
   }
   async ensureId(page: Ref) { return (this.page(page).id ??= this.uid()); }
 
@@ -189,6 +201,63 @@ export class MemoryStorage implements Storage {
   }
   async trashDelete(id: string) {
     if (!this.bin.delete(id)) throw new StoreError('notFound', 'That is no longer in the trash.');
+  }
+
+  private words(n: Node): Words { return readWords(n.page!.text, n.page!.kind === 'rich'); }
+  private everyPage() { return this.kids('').flatMap((nb) => this.kids(nb.ref).flatMap((s) => this.kids(s.ref))); }
+  async search(q: SearchQuery): Promise<SearchResults> {
+    const terms = q.text.replace(/[“”]/g, '"').split('"').flatMap((p, i) => (i % 2 ? [p.trim()] : p.split(/\s+/))).filter(Boolean);
+    if (!terms.length) return { hits: [], total: 0 };
+    const res = terms.map((t) => {
+      const re = finder({ text: t, matchCase: q.matchCase ?? false, wholeWords: (q.wholeWords ?? false) && !t.startsWith('#') })!;
+      return /^#./.test(t) ? new RegExp(`${re.source}(?![\\p{Alphabetic}\\p{N}_-])`, re.flags) : re;
+    });
+    const cut = (s: string): Part[] => {
+      const spans = res.flatMap((re) => findAll(s, re)).sort((a, b) => a.from - b.from), out: Part[] = [];
+      let at = 0;
+      for (const { from, to } of spans) {
+        if (from < at) continue;
+        if (from > at) out.push([s.slice(at, from), false]);
+        out.push([s.slice(from, to), true]);
+        at = to;
+      }
+      if (at < s.length || !out.length) out.push([s.slice(at), false]);
+      return out;
+    };
+    const found = this.everyPage().filter((n) => !q.inside || (isInside(n.ref, q.inside) && n.ref !== q.inside)).flatMap((n) => {
+      const text = this.words(n).text, lines: SearchLine[] = [], before = terms.map(() => 0);
+      if (!res.every((re) => findAll(n.title, re).length || findAll(text, re).length)) return [];
+      for (const line of text.split('\n')) {
+        const hits = res.map((re) => findAll(line, re));
+        const first = hits.map((h, i) => [h[0]?.from ?? Infinity, i]).sort((a, b) => a[0] - b[0])[0];
+        if (first[0] !== Infinity) lines.push({ parts: cut(line.trimStart()), word: terms[first[1]], n: before[first[1]] });
+        hits.forEach((h, i) => { before[i] += h.length; });
+      }
+      const inTitle = res.filter((re) => findAll(n.title, re).length).length;
+      return [{ rank: inTitle === res.length ? 2 : inTitle ? 1 : 0, at: n.page!.modified, hit: { ref: n.ref, title: cut(n.title), kind: n.page!.kind, count: before.reduce((a, b) => a + b, 0), lines: lines.slice(0, 4) } }];
+    }).sort((a, b) => b.rank - a.rank || b.at - a.at);
+    return { hits: found.slice(0, 100).map((f) => f.hit), total: found.length };
+  }
+  async tags(): Promise<TagCount[]> {
+    const all = new Map<string, TagCount>();
+    for (const n of this.everyPage()) {
+      for (const [low, tag] of new Map(this.words(n).tags.map((t) => [t.toLowerCase(), t]))) {
+        const c = all.get(low) ?? { tag, count: 0 };
+        c.count++;
+        all.set(low, c);
+      }
+    }
+    return [...all.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  }
+  async backlinks(page: Ref) {
+    this.get(page, 3);
+    const tree = await this.tree(), all = pagesOf(tree), known = new Set(all.map((p) => p.id));
+    return this.everyPage().filter((n) => n.ref !== page && this.words(n).links.some((l) => {
+      if ('title' in l) return byTitle(tree, page, l.title)?.ref === page;
+      const href = l.path.split('/').map(encodeURIComponent).join('/').replace(/%2E/g, '.');
+      if (l.id && known.has(l.id)) return pageAt(tree, n.ref, `${href}#p=${l.id}`)?.ref === page;
+      return placeOf(n.ref, href)?.toLowerCase() === page.toLowerCase();
+    })).map((n) => ({ ref: n.ref, title: n.title, kind: n.page!.kind }));
   }
 
   async history(page: Ref): Promise<Version[]> { return this.page(page).past.map((v) => ({ id: v.id, at: v.at, size: v.text.length })); }

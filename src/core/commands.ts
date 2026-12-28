@@ -12,6 +12,8 @@ export interface Command {
   when?: () => boolean;
   /** Listed on the shortcuts sheet only: the editor handles these keys itself. */
   shown?: boolean;
+  /** Takes something away. The palette lists it after everything else that fits. */
+  danger?: boolean;
   run(): void | Promise<void>;
 }
 

@@ -1,83 +1,21 @@
-import { useMemo, useRef, useState } from 'preact/hooks';
 import type { App } from '../core/app';
 import { commands } from '../core/commands';
 import { levelName, OPACITY_MIN } from '../core/settings';
 import { Dialog } from './Dialog';
-import { Icon, type IconName } from './Icon';
-
-/** How well `text` answers what was typed: every word must be there; starts of words count for more. */
-export function score(text: string, typed: string): number {
-  const t = text.toLowerCase();
-  let total = 1;
-  for (const w of typed.toLowerCase().split(/\s+/).filter(Boolean)) {
-    const i = t.indexOf(w);
-    if (i < 0) return 0;
-    total += i === 0 ? 4 : /[\s/\-(]/.test(t[i - 1]) ? 2 : 1;
-  }
-  return total / Math.sqrt(t.length + 8);
-}
-
-interface Hit { key: string; icon: IconName; title: string; side: string; keys?: string; run(): void }
+import { best, Picker, type HitGroup } from './Picker';
+import { slots } from './slots';
 
 export function Palette({ app }: { app: App }) {
-  const [typed, setTyped] = useState(''), [at, setAt] = useState(0);
-  const list = useRef<HTMLDivElement>(null);
-  const close = () => { app.panel.value = null; };
-  const hits = useMemo(() => {
-    const pages: [number, Hit][] = [], actions: [number, Hit][] = [];
-    for (const n of app.tree.value) for (const s of n.sections) for (const p of s.pages) {
-      const v = score(`${p.title} ${s.title} ${n.title}`, typed);
-      if (v) pages.push([v + p.modified / 1e16, { key: p.ref, icon: p.kind === 'plain' ? 'plain' : 'page', title: p.title, side: `${n.title} / ${s.title}`, run: () => void app.openPage(p.ref) }]);
-    }
-    for (const c of commands()) {
-      if (c.shown || c.id === 'app.palette' || !(c.when?.() ?? true)) continue;
-      const v = score(`${c.title} ${c.group}`, typed);
-      if (v) actions.push([v, { key: c.id, icon: 'chevron', title: c.title, side: c.group, keys: c.keys?.[0], run: () => void c.run() }]);
-    }
-    const best = (l: [number, Hit][], n: number) => l.sort((a, b) => b[0] - a[0]).slice(0, n).map((x) => x[1]);
-    return [{ name: 'Pages', hits: best(pages, typed ? 8 : 5) }, { name: 'Actions', hits: best(actions, typed ? 10 : 40) }].filter((g) => g.hits.length);
-  }, [typed, app.tree.value]);
-  const flat = hits.flatMap((g) => g.hits);
-  const go = (h: Hit | undefined) => { if (h) { close(); h.run(); } };
-  const step = (by: number) => {
-    const i = (at + by + flat.length) % flat.length;
-    setAt(i);
-    requestAnimationFrame(() => list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }));
+  const groups = (typed: string): HitGroup[] => {
+    const pages = app.tree.value.flatMap((n) => n.sections.flatMap((s) => s.pages.map((p) => ({ p, side: `${n.title} / ${s.title}`, all: `${p.title} ${s.title} ${n.title}` }))));
+    const actions = commands().filter((c) => !c.shown && c.id !== 'app.palette' && (c.when?.() ?? true));
+    return [
+      { name: 'Pages', hits: best(pages, typed, (x) => x.all, typed ? 8 : 5, (x) => x.p.modified / 1e16).map(({ p, side }) => ({ key: p.ref, icon: p.kind === 'plain' ? 'plain' : 'page', title: p.title, side, run: () => void app.openPage(p.ref) })) },
+      { name: 'Actions', hits: best(actions, typed, (c) => `${c.title} ${c.group}`, typed ? 10 : 40, (c) => (c.danger ? -100 : 0)).map((c) => ({ key: c.id, icon: 'chevron', title: c.title, side: c.group, keys: c.keys?.[0], run: () => void c.run() })) },
+      ...slots.palette.map((f) => f(app, typed)),
+    ];
   };
-  return (
-    <Dialog title="Search pages and actions" onClose={close} bare>
-      <div class="palette">
-        <label class="palette-field"><Icon name="search" />
-          <input autofocus type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={flat[at] ? `hit-${at}` : undefined} aria-label="Search pages and actions" placeholder="Find a page or an action" autocomplete="off" spellcheck={false} value={typed}
-            onInput={(e) => { setTyped(e.currentTarget.value); setAt(0); }}
-            onKeyDown={(e) => {
-              if (e.isComposing || !flat.length) return;
-              if (e.key === 'ArrowDown') step(1);
-              else if (e.key === 'ArrowUp') step(-1);
-              else if (e.key === 'Enter') go(flat[at]);
-              else return;
-              e.preventDefault();
-            }} />
-        </label>
-        <div class="palette-list" id="palette-list" role="listbox" aria-label="Results" ref={list}>
-          {hits.map((g) => (
-            <div key={g.name} role="group" aria-label={g.name}>
-              <h3>{g.name}</h3>
-              {g.hits.map((h) => {
-                const i = flat.indexOf(h);
-                return (
-                  <div key={h.key} id={`hit-${i}`} class="hit" role="option" aria-selected={i === at} onPointerMove={() => i !== at && setAt(i)} onClick={() => go(h)}>
-                    <Icon name={h.icon} /><span>{h.title}</span><small>{h.side}</small>{h.keys && <kbd>{h.keys}</kbd>}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-          {!flat.length && <p class="hint">Nothing matches “{typed}”.</p>}
-        </div>
-      </div>
-    </Dialog>
-  );
+  return <Picker title="Search pages and actions" placeholder="Find a page or an action" groups={groups} again={app.tree.value} onClose={() => { app.panel.value = null; }} />;
 }
 
 export function Shortcuts({ app }: { app: App }) {

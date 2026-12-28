@@ -5,6 +5,7 @@ import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import markdownIt, { type MarkdownIt, type Token } from 'markdown-it';
 import { MarkdownParser, MarkdownSerializer, type ParseSpec } from 'prosemirror-markdown';
 import { readEmbed, writeEmbed, type Embed } from './embed';
+import { writeInline } from './inline';
 
 type NodeWriter = ConstructorParameters<typeof MarkdownSerializer>[0][string];
 type MarkWriter = ConstructorParameters<typeof MarkdownSerializer>[1][string];
@@ -48,13 +49,44 @@ const base: MarkdownRule = {
       state.line = line + 1;
       return true;
     }, { alt: ['paragraph'] });
+    // `[1]: https://example.org` is used while reading and would then be gone. Keep the line itself as well.
+    const reference = md.block.ruler.__rules__.find((r) => r.name === 'reference')!.fn;
+    md.block.ruler.at('reference', (state, line, end, silent) => {
+      const done = reference(state, line, end, silent);
+      if (done && !silent) {
+        const t = state.push('raw_block', '', 0);
+        t.content = state.getLines(line, state.line, state.blkIndent, false).replace(/\n+$/, '');
+        t.map = [line, state.line];
+      }
+      return done;
+    });
+    // `[[Title]]`, as other note apps write a link to a page.
+    md.inline.ruler.before('link', 'scifi_wiki', (state, silent) => {
+      const m = /^\[\[[^[\]\n]+\]\]/.exec(state.src.slice(state.pos, state.pos + 300));
+      if (!m) return false;
+      if (!silent) state.push('wiki', '', 0).content = m[0];
+      state.pos += m[0].length;
+      return true;
+    });
+    // `- [ ] something to do`
+    md.core.ruler.push('scifi_tasks', ({ tokens }) => {
+      for (let i = 2; i < tokens.length; i++) {
+        const item = tokens[i - 2], first = tokens[i].children?.[0];
+        if (tokens[i].type !== 'inline' || tokens[i - 1].type !== 'paragraph_open' || item.type !== 'list_item_open') continue;
+        // Only spaces that are spaces in the file: `&#32;` belongs to the words.
+        const box = first?.type === 'text' ? /^\[([ xX])\](?:[ \t]+|$)/.exec(tokens[i].content.split('\n')[0]) : null;
+        if (!box) continue;
+        first!.content = first!.content.slice(box[0].length);
+        item.meta = { checked: box[1] !== ' ' };
+      }
+    });
   },
   read: {
     paragraph: { block: 'paragraph' },
     blockquote: { block: 'blockquote' },
     bullet_list: { block: 'bulletList' },
     ordered_list: { block: 'orderedList', getAttrs: (t) => ({ start: Number(t.attrGet('start') ?? 1) }) },
-    list_item: { block: 'listItem' },
+    list_item: { block: 'listItem', getAttrs: (t) => ({ checked: (t.meta as { checked?: boolean } | null)?.checked ?? null }) },
     heading: { block: 'heading', getAttrs: (t) => ({ level: Number(t.tag.slice(1)) }) },
     code_block: { block: 'codeBlock', noCloseToken: true },
     fence: { block: 'codeBlock', getAttrs: (t) => ({ language: t.info.trim() || null }), noCloseToken: true },
@@ -62,6 +94,7 @@ const base: MarkdownRule = {
     hardbreak: { node: 'hardBreak' },
     softbreak: { node: 'hardBreak' }, // a line break someone typed stays a line break
     embed: { node: 'embed', getAttrs: (t) => t.meta as unknown as Record<string, unknown> },
+    wiki: { node: 'wiki', getAttrs: (t) => ({ source: t.content }) },
     raw_block: { node: 'rawBlock', getAttrs: (t) => ({ source: t.content }) },
     raw_inline: { node: 'rawInline', getAttrs: (t) => ({ source: t.content }) },
     em: { mark: 'italic' },
@@ -72,29 +105,38 @@ const base: MarkdownRule = {
   },
   writeNodes: {
     paragraph(s, n, parent, i) {
-      if (n.childCount === 0 && parent.type.name !== 'listItem') {
-        if (i < parent.childCount - 1) s.write(EMPTY); // blank lines at the very end are dropped
-      } else s.renderInline(n);
+      if (bare(n)) {
+        // Blank lines at the very end are dropped, and an item with a box needs no other sign of life.
+        if (more(parent, i) && !(i === 0 && (parent.attrs.checked ?? null) !== null)) s.write(EMPTY);
+      } else words(s, n);
       s.closeBlock(n);
     },
     text: (s, n) => s.text(n.text ?? '', true),
     blockquote: (s, n) => s.wrapBlock('> ', null, n, () => s.renderContent(n)),
-    bulletList: (s, n) => s.renderList(n, '  ', () => '- '),
+    bulletList(s, n) {
+      apart(s, n);
+      s.renderList(n, '  ', () => '- ');
+    },
     orderedList(s, n) {
       const start = (n.attrs.start as number) ?? 1, wide = String(start + n.childCount - 1).length;
+      apart(s, n);
       s.renderList(n, ' '.repeat(wide + 2), (i) => `${start + i}. `.padEnd(wide + 2));
     },
-    listItem: (s, n) => s.renderContent(n),
+    listItem(s, n) {
+      if (n.attrs.checked !== null) s.write(n.attrs.checked ? '[x] ' : '[ ] ');
+      s.renderContent(n);
+    },
     heading(s, n) {
       s.write('#'.repeat(n.attrs.level) + ' ');
-      s.renderInline(n, false);
+      words(s, n);
       s.closeBlock(n);
     },
     codeBlock(s, n) {
       const ticks = '`'.repeat(Math.max(2, ...[...n.textContent.matchAll(/`{3,}/g)].map((m) => m[0].length)) + 1);
       s.write(ticks + (n.attrs.language ?? '') + '\n');
       s.text(n.textContent, false);
-      s.write('\n' + ticks);
+      s.write('\n'); // by itself, so in a list or a quote the last line gets its marks too
+      s.write(ticks);
       s.closeBlock(n);
     },
     horizontalRule(s, n) {
@@ -102,6 +144,7 @@ const base: MarkdownRule = {
       s.closeBlock(n);
     },
     hardBreak(s, n, parent, i) {
+      if ((s as Inside).cell) return s.write(EMPTY);
       for (let k = i + 1; k < parent.childCount; k++) if (parent.child(k).type !== n.type) return void s.write('\\\n');
     },
     embed(s, n) {
@@ -113,29 +156,54 @@ const base: MarkdownRule = {
       s.closeBlock(n);
     },
     rawInline: (s, n) => s.text(n.attrs.source, false),
-  },
-  writeMarks: {
-    italic: { open: '*', close: '*', mixable: true, expelEnclosingWhitespace: true },
-    bold: { open: '**', close: '**', mixable: true, expelEnclosingWhitespace: true },
-    strike: { open: '~~', close: '~~', mixable: true, expelEnclosingWhitespace: true },
-    code: {
-      open: (_s, m, p, i) => tickFor(p.child(i), m, -1),
-      close: (_s, m, p, i) => tickFor(p.child(i - 1), m, 1),
-      escape: false,
-    },
-    link: {
-      open: '[',
-      close: (_s, m) => `](${String(m.attrs.href).replace(/[()\s"<>]/g, encodeURIComponent).replace(/\(/g, '%28').replace(/\)/g, '%29')}${m.attrs.title ? ` "${String(m.attrs.title).replace(/"/g, '\\"')}"` : ''})`,
-      mixable: true,
-    },
+    wiki: (s, n) => s.text(n.attrs.source, false),
   },
 };
 
-function tickFor(node: PMNode, _m: unknown, side: number) {
-  let len = 0;
-  for (const m of (node.text ?? '').matchAll(/`+/g)) len = Math.max(len, m[0].length);
-  const ticks = '`'.repeat(len + 1), pad = len > 0 ? ' ' : '';
-  return side > 0 ? pad + ticks : ticks + pad;
+type Writer = Parameters<NodeWriter>[0];
+/** `cell` is set where everything has to stay on one line. */
+type Inside = Writer & { cell?: boolean; inlineContext: { text: string; markup: never[]; start: boolean } | null; options: CodecOptions; flushClose(lines: number): void };
+
+/** Nothing to read in it. */
+function bare(p: PMNode) {
+  let nothing = true;
+  p.forEach((n) => { nothing &&= n.type.name === 'hardBreak'; });
+  return nothing;
+}
+
+const more = (parent: PMNode, i: number) => {
+  for (let k = i + 1; k < parent.childCount; k++) if (parent.child(k).type.name !== 'paragraph' || !bare(parent.child(k))) return true;
+  return false;
+};
+
+/** Right under a line of words, a list that starts with an empty item or not with 1 would be read as more words. */
+function apart(s: Writer, list: PMNode) {
+  const first = list.firstChild!, nothing = bare(first.firstChild!) && !more(first, 0) && first.attrs.checked === null;
+  if (nothing || (list.attrs.start ?? 1) !== 1) (s as Inside).flushClose(2);
+}
+
+/** The words of a paragraph, a heading or a cell. */
+export function words(s: Writer, n: PMNode, oneLine = n.type.name === 'heading') {
+  const w = s as Inside;
+  s.write();
+  const captured = (run: () => void) => {
+    const old = w.inlineContext, cell = w.cell;
+    w.inlineContext = { text: '', markup: [], start: false };
+    w.cell = oneLine;
+    run();
+    const { text } = w.inlineContext;
+    w.inlineContext = old;
+    w.cell = cell;
+    return text;
+  };
+  const text = writeInline(n, {
+    oneLine,
+    heading: n.type.name === 'heading',
+    node: (x, parent, i) => captured(() => s.render(x, parent, i)),
+    mark: (m, open, parent, i) => s.markString(m, open, parent, i),
+    link: (m) => `](${w.options.href?.(m.attrs.href) ?? m.attrs.href}`.replace(/(?<=^..[\s\S]*)[()\s"<>\\]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`) + (m.attrs.title ? ` "${String(m.attrs.title).replace(/["\\]/g, '\\$&').replace(/\s+/g, ' ')}"` : '') + ')',
+  });
+  if (text) s.text(text, false);
 }
 
 export interface MarkdownCodec {
@@ -150,7 +218,12 @@ export function splitFront(text: string): [string, string] {
   return m && /^[\w-]+\s*:/m.test(m[0]) ? [m[0], text.slice(m[0].length)] : ['', text];
 }
 
-export function makeCodec(schema: Schema, extra: MarkdownRule[] = []): MarkdownCodec {
+export interface CodecOptions {
+  /** The address to write for a link: links between pages get their path written fresh. */
+  href?(href: string): string;
+}
+
+export function makeCodec(schema: Schema, extra: MarkdownRule[] = [], o: CodecOptions = {}): MarkdownCodec {
   const rules = [base, ...extra];
   const md = markdownIt('default', { html: true, linkify: false, typographer: false });
   rules.forEach((r) => r.setup?.(md));
@@ -166,20 +239,24 @@ export function makeCodec(schema: Schema, extra: MarkdownRule[] = []): MarkdownC
     for (let i = 0; i < state.tokens.length; i++) {
       const t = state.tokens[i];
       if (known(t.type)) {
-        if (t.type === 'inline') t.children = inline(state.Token, t.children ?? []);
+        if (t.type === 'inline') t.children = inline(state.Token, t.children ?? [], state.tokens[i - 1]?.type === 'heading_open');
         out.push(t);
         continue;
       }
       let end = i;
       if (t.nesting === 1) for (let depth = 0; end < state.tokens.length; end++) if ((depth += state.tokens[end].nesting) === 0) break;
-      out.push(token(state.Token, 'raw_block', t.map ? lines(state.src, t.map) : t.content));
+      // Inside a quote or a list the lines in the file have marks before them that do not belong to it.
+      const own = t.type === 'html_block' ? t.content.replace(/\n+$/, '') : t.map ? lines(state.src, t.map) : t.content;
+      out.push(token(state.Token, 'raw_block', own));
       i = end;
     }
     state.tokens = out;
   });
-  function inline(T: typeof Token, list: Token[]): Token[] {
+  function inline(T: typeof Token, list: Token[], oneLine: boolean): Token[] {
     return list.map((t) => {
       if (known(t.type)) return t;
+      // The only way to write a line break in a heading.
+      if (oneLine && t.type === 'html_inline' && /^<br\s*\/?>$/i.test(t.content)) return new T('hardbreak', 'br', 0);
       if (t.type === 'image') {
         const title = t.attrGet('title');
         return token(T, 'raw_inline', `![${t.content}](${t.attrGet('src')}${title ? ` "${title}"` : ''})`);
@@ -196,8 +273,9 @@ export function makeCodec(schema: Schema, extra: MarkdownRule[] = []): MarkdownC
       return doc.childCount ? doc : schema.topNodeType.createAndFill()!;
     },
     serialize(doc) {
-      const out = writer.serialize(doc, { tightLists: true }).replace(/\n+$/, '');
-      return out ? out + '\n' : '';
+      const out = writer.serialize(doc, { tightLists: true, href: o.href } as never).replace(/\n+$/, '') + '\n';
+      // A line across the very top would make the first part look like another app's front matter.
+      return out === '\n' ? '' : splitFront(out)[0] ? out.replace(/^---/, '***') : out;
     },
   };
 }

@@ -19,17 +19,21 @@
   "dependencies": {
     "@codemirror/commands": "6.11.2",
     "@codemirror/language": "6.13.1",
+    "@codemirror/legacy-modes": "6.5.5",
     "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.5",
+    "@lezer/highlight": "1.2.5",
     "@preact/signals": "2.12.0",
     "@tauri-apps/api": "2.13.0",
     "@tiptap/core": "3.35.3",
+    "@tiptap/extension-code-block": "3.35.3",
+    "@tiptap/extension-list": "3.35.3",
     "@tiptap/pm": "3.35.3",
     "@tiptap/starter-kit": "3.35.3",
     "markdown-it": "15.2.2",
-    "prosemirror-markdown": "1.14.3",
     "preact": "11.3.0",
+    "prosemirror-markdown": "1.14.3",
     "three": "0.188.0"
   },
   "devDependencies": {

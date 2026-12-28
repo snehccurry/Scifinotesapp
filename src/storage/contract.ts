@@ -30,7 +30,7 @@ export const contract: ContractCase[] = [
     const node = (await s.tree()).find((n) => n.ref === nb)!;
     same(node.sections.map((x) => x.title), ['Waves', 'Optics'], 'sections');
     same(node.sections[0].pages.map((p) => p.ref), [a.ref, b.ref, c.ref], 'pages');
-    same((await s.peek(waves))[b.ref], 'SHM:\n    F = -kx', 'first words');
+    same(await s.peek([b.ref, `${waves}/None`]), { [b.ref]: 'SHM:\n    F = -kx' }, 'first words');
   } },
   { name: 'saving needs the version it started from', async run(s) {
     const { waves } = await place(s);
@@ -109,6 +109,42 @@ export const contract: ContractCase[] = [
     await s.setOrder(waves, ['B', 'C', 'A']);
     same((await sec()).pages.map((p) => p.title), ['B', 'C', 'A'], 'set order');
     same((await sec()).color, 'violet', 'colour');
+  } },
+  { name: 'search finds words, titles and tags, and jumps to the right place', async run(s) {
+    const { nb, waves, optics } = await place(s);
+    const a = await s.createPage(waves, 'Wave equation', 'rich', '## Speed\n\nA **wave** moves at speed `v`. #Exam\n\n![Tank](files/w.png)<!--scifi {"width":60}-->\n');
+    const b = await s.createPage(optics, 'Lenses', 'plain', 'light is a wave\n    f = 5 #exam/1\nwave wave\n#include <x>');
+    const find = async (text: string, o = {}) => (await s.search({ text, inside: nb, ...o })).hits;
+    const hits = await find('wave');
+    same(hits.map((h) => [h.ref, h.count]), [[a.ref, 1], [b.ref, 3]], 'titles first');
+    same(hits[0].title, [['Wave', true], [' equation', false]], 'title');
+    same(hits[1].lines[1], { parts: [['wave', true], [' ', false], ['wave', true]], word: 'wave', n: 1 }, 'second line');
+    same((await find('light "is a"')).map((h) => h.ref), [b.ref], 'every word, and words in quotes');
+    same([(await find('scifi')).length, (await find('WAVE', { matchCase: true })).length, (await find('wav', { wholeWords: true })).length], [0, 0, 0], 'not these');
+    same((await find('#exam')).length, 2, 'a tag and what is under it');
+    same((await find('wave', { inside: optics })).map((h) => h.ref), [b.ref], 'in one section');
+    await s.savePage(b.ref, 'now about glass', null);
+    same((await find('glass')).length, 1, 'a save is found at once');
+    same((await s.tags()).filter((t) => /exam/i.test(t.tag)), [{ tag: 'Exam', count: 1 }], 'tags');
+  } },
+  { name: 'links are known from the other side', async run(s) {
+    const { waves, optics } = await place(s);
+    const a = await s.createPage(waves, 'Wave law', 'rich');
+    await s.createPage(waves, 'By id', 'rich', `[x](../Old/page.md#p=${await s.ensureId(a.ref)})`);
+    await s.createPage(optics, 'By place', 'rich', '[x](../../Waves/Wave%20law/page.md)');
+    await s.createPage(optics, 'By title', 'plain', 'see [[wave law]]');
+    await s.createPage(optics, 'Website', 'rich', '[x](https://example.org/Wave%20law)');
+    same((await s.backlinks(a.ref)).map((b) => b.title), ['By id', 'By place', 'By title'], 'links here');
+    same((await s.backlinks((await s.rename(a.ref, 'New name')).to)).map((b) => b.title), ['By id'], 'after a rename');
+  } },
+  { name: 'words of a page that vanished can be put back', async run(s) {
+    const { waves } = await place(s);
+    const p = await s.createPage(waves, 'P', 'plain', 'one');
+    await s.trash(p.ref);
+    await fails(s.savePage(p.ref, 'two', null), 'notFound', 'gone');
+    same((await s.putBack(p.ref, 'two')).ref, p.ref, 'same place');
+    same((await s.putBack(p.ref, 'three')).ref.endsWith('/P (2).txt'), true, 'nothing replaced');
+    same((await s.readPage(p.ref)).text, 'two', 'words');
   } },
   { name: 'names that lead elsewhere are refused', async run(s) {
     for (const r of ['../x/y', 'a/../b', 'C:/x/y', '.trash/x/y', 'a/b/c\\d']) await fails(s.readPage(r), 'badRef', r);

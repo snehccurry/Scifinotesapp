@@ -36,9 +36,51 @@
 .ProseMirror li { margin-top: 0.2em; }
 .ProseMirror li::marker { color: var(--accent); }
 .ProseMirror ol > li::marker { font-variant-numeric: tabular-nums; }
+/* To-do lists */
+.ProseMirror li.task { display: flex; gap: 0.55em; list-style: none; margin-left: -1.5em; }
+.ProseMirror li.task > div { flex: 1; min-width: 0; }
+.ProseMirror li.task > label { flex: none; display: flex; align-items: center; height: 1.62em; }
+.ProseMirror li.task input { appearance: none; width: 1.05em; height: 1.05em; margin: 0; border: 1px solid var(--accent-dim); border-radius: var(--r1); background: rgb(var(--bg) / 0.4); cursor: pointer; transition: background var(--fast); }
+.ProseMirror li.task input:hover { border-color: var(--accent); }
+.ProseMirror li.task input:checked { background: var(--accent); border-color: var(--accent); }
+.ProseMirror li.task input:checked::after { content: ""; display: block; width: 0.32em; height: 0.62em; margin: 0.08em auto 0; border: solid rgb(var(--bg)); border-width: 0 0.14em 0.14em 0; transform: rotate(42deg); }
+.ProseMirror li.task[data-checked="true"] > div > p { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--accent-dim); }
 .ProseMirror blockquote { margin: 1em 0 1.1em; padding: 0.1em 0 0.1em 1em; border-left: 2px solid var(--accent-dim); color: var(--muted); }
 .ProseMirror hr { border: 0; height: 1px; margin: 1.6em 0; background: var(--line-strong); }
 .ProseMirror code { font-family: var(--font-mono); font-size: 0.9em; background: var(--hover); border-radius: var(--r1); padding: 0.1em 0.32em; }
+/* Tables */
+.ProseMirror .table-wrap { max-width: 100%; overflow-x: auto; }
+.ProseMirror table { border-collapse: collapse; min-width: 50%; }
+.ProseMirror :is(th, td) { position: relative; min-width: 3.5em; padding: 0.32em 0.7em; border: 1px solid var(--line-strong); text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.ProseMirror th { color: var(--strong); font-weight: 600; background: var(--hover); }
+.ProseMirror [data-align="center"] { text-align: center; }
+.ProseMirror [data-align="right"] { text-align: right; }
+.ProseMirror .selectedCell { background: var(--select); }
+
+/* Links, tags, and what the search has lit up */
+.ProseMirror .wiki { color: var(--accent); border-bottom: 1px solid var(--accent-dim); cursor: pointer; }
+.ProseMirror .wiki.ProseMirror-selectednode { background: var(--select); border-radius: var(--r1); }
+.page-body .is-missing, .page-body .is-missing a { color: var(--warm); text-decoration-style: dashed; border-bottom-style: dashed; }
+.page-body .tag-word { color: var(--tag-word); cursor: pointer; }
+.page-body .plain-link { color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent-dim); text-underline-offset: 3px; }
+.page-body .found { background: color-mix(in srgb, var(--warm) 30%, transparent); border-radius: 2px; }
+.page-body .found.is-now { background: var(--warm); color: rgb(var(--bg)); text-shadow: none; }
+
+/* Code */
+.ProseMirror .code { position: relative; }
+.code-bar { position: absolute; z-index: 1; top: 5px; right: 6px; display: flex; gap: 2px; opacity: 0; transition: opacity var(--fast); }
+.code:hover .code-bar, .code:focus-within .code-bar { opacity: 1; }
+.code-bar button { height: 22px; padding: 0 7px; font: var(--t-xs)/1 var(--font); color: var(--muted); background: rgb(var(--raise) / 0.97); border: 1px solid var(--line); border-radius: var(--r1); text-shadow: none; }
+.code-bar button:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-dim); }
+.page-body .tok-keyword { color: #c9a6ff; }
+.page-body :is(.tok-string, .tok-string2) { color: #9fe08a; }
+.page-body .tok-comment { color: var(--muted); font-style: italic; }
+.page-body :is(.tok-number, .tok-bool, .tok-atom, .tok-literal) { color: #ffc685; }
+.page-body :is(.tok-definition, .tok-propertyName, .tok-labelName) { color: #82d4ff; }
+.page-body :is(.tok-typeName, .tok-className, .tok-namespace) { color: #7fe9dd; }
+.page-body :is(.tok-meta, .tok-operator, .tok-punctuation) { color: #b6ced6; }
+.page-body .tok-invalid { color: var(--danger); }
+
 .ProseMirror pre { font-family: var(--font-mono); font-size: 0.9em; line-height: 1.55; background: rgb(var(--panel) / calc(var(--a) * 0.6)); border: 1px solid var(--line); border-radius: var(--r2); padding: 0.8em 1em; overflow-x: auto; white-space: pre; tab-size: 4; }
 .ProseMirror pre code { background: none; padding: 0; font-size: 1em; }
 .ProseMirror .raw { color: var(--muted); border-style: dashed; white-space: pre-wrap; }

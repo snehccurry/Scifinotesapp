@@ -5,7 +5,7 @@ import { cleanName, follow } from '../../src/core/names';
 it('cleans names like the store does', () => {
   const cases: [string, string][] = [
     ['  Lecture 4: waves?  ', 'Lecture 4 waves'], ['What is 5/7 at 10:30?', 'What is 5-7 at 10-30'], ['...', 'Untitled'], ['.hidden.', 'hidden'], ['con', 'con_'],
-    ['COM1.txt', 'COM1.txt_'], ['काम की सूची', 'काम की सूची'], ['photo\u202egpj.exe', 'photogpj.exe'],
+    ['COM1.txt', 'COM1_.txt'], ['काम की सूची', 'काम की सूची'], ['photo\u202egpj.exe', 'photogpj.exe'],
   ];
   for (const [typed, name] of cases) expect(cleanName(typed)).toBe(name);
   expect(cleanName('x'.repeat(200))).toHaveLength(80);

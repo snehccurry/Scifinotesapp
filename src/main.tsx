@@ -48,7 +48,7 @@ async function boot() {
   for (const t of ['dragover', 'drop'] as const) addEventListener(t, (e) => { if (!e.defaultPrevented) e.preventDefault(); });
   addEventListener('focus', () => void app.wake());
   addEventListener('blur', () => app.tabs.value.forEach((t) => void t.session.flush()));
-  if (real && host.page) void listen('quit', () => host.close());
+  if (real && host.page) void listen('quit', () => { app.quitting = true; host.close(); });
 }
 
 void boot();
