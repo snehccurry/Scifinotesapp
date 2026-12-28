@@ -9,7 +9,6 @@ import { dropClass, nudge, startDrag, wasDragged } from './drag';
 import { Icon } from './Icon';
 import { showMenu, type MenuItem } from './Menu';
 import { NameField } from './NameField';
-import { editorOf } from './PageView';
 import { slots } from './slots';
 
 export const COLORS = ['cyan', 'violet', 'rose', 'amber', 'lime', 'sky'];
@@ -189,8 +188,7 @@ export function Pages({ app }: { app: App }) {
   const pick = (e: MouseEvent, p: PageMeta) => {
     if (press.current.held || wasDragged()) return;
     clearTimeout(click.current);
-    if (e.ctrlKey || e.detail === 2) return void app.openPage(p.ref, { newTab: true });
-    if (e.detail > 2) return;
+    if (e.ctrlKey || e.detail >= 2) return void app.openPage(p.ref, { newTab: true });
     const go = () => void app.openPage(p.ref, { newTab: app.settings.value.clickNewTab });
     if (e.detail === 0 || app.settings.value.clickNewTab || app.tabs.value.some((t) => t.session.ref === p.ref)) go();
     else click.current = setTimeout(go, 230); // it may still become a double-click
@@ -205,11 +203,6 @@ export function Pages({ app }: { app: App }) {
     show(i);
     look();
     setSeen((s) => ({ ...s }));
-  };
-
-  const openRow = async (r: Ref, newTab: boolean, goIn: boolean) => {
-    const tab = await app.openPage(r, { newTab });
-    if (tab && goIn) requestAnimationFrame(() => editorOf(tab)?.focus());
   };
 
   const newMenu = (e: MouseEvent) => showMenu(e.currentTarget as HTMLElement, 'New', [
@@ -232,8 +225,8 @@ export function Pages({ app }: { app: App }) {
             onClick={(e) => pick(e, p)} onAuxClick={(e) => { if (e.button === 1) void app.openPage(p.ref, { newTab: true }); }} onContextMenu={(e) => { up(); menu(e, p); }}
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget) return;
-              // Enter goes on to the words. Space only shows the page, and the arrow keys go on in the list.
-              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openRow(p.ref, e.ctrlKey || app.settings.value.clickNewTab, e.key === 'Enter'); } else editKeys(app, p.ref, e);
+              // Enter goes on to the words. Space only shows the page, and the arrow keys go on in the list, unless that lies over the page.
+              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void app.openPage(p.ref, { newTab: e.ctrlKey || app.settings.value.clickNewTab, stay: e.key === ' ' && !app.narrow.value }); } else editKeys(app, p.ref, e);
             }}>
             <Icon name={p.kind === 'plain' ? 'plain' : 'page'} />
             <span class="row-words">

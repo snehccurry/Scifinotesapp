@@ -14,6 +14,8 @@ export const editors = new Map<number, PageEditor>();
 /** Goes up when an editor was made or closed. */
 export const editorsChanged = signal(0);
 export const editorOf = (tab: Tab | null | undefined) => (tab ? editors.get(tab.key) : undefined);
+/** The editor of the page in front. What is drawn from it is drawn again when another page comes to the front. */
+export const front = (app: App) => (editorsChanged.value, editorOf(app.active.value));
 /** How often the page in front looks whether another program changed its file. */
 const LOOK_EVERY = 3000;
 
@@ -76,15 +78,18 @@ export function PageView({ app, tab }: { app: App; tab: Tab }) {
   const tree = app.tree.value;
   useEffect(() => editor.current?.freshLinks(), [tree]);
 
-  const want = app.wantTitle.value === tab.key;
+  // However the page came to the front, the next key goes into it: into the title of a new page, else into its words, once
+  // no panel lies over them. Only a name that is being typed in the lists is left alone.
+  const want = app.wantTitle.value === tab.key, called = app.wantPage.value === tab.key && !app.panel.value && !app.question.value;
   useLayoutEffect(() => {
-    if (!here) return;
+    if (!here || !seen || !(want || called)) return;
     if (want) {
       title.current?.focus();
       title.current?.select();
       app.wantTitle.value = null;
-    } else if (seen && document.activeElement === document.body && !app.wantRow.value) editor.current?.focus();
-  }, [here, want, seen]);
+    } else if (!app.renaming.value) editor.current?.focus();
+    app.wantPage.value = null;
+  }, [here, want, called, seen]);
 
   const shown = session.title.value;
   const fit = () => {

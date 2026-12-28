@@ -9,15 +9,15 @@ import type { FindState } from '../../editor/types';
 
 export const find = signal({ open: false, replace: false, text: '', by: '', matchCase: false, wholeWords: false });
 const stand = signal<FindState>({ count: 0, at: 0 });
-/** Goes up when the field should get the focus, also when the bar is open already. */
-const asked = signal(0);
+/** The field should get the focus, also when the bar is open already. */
+const asked = signal(false);
 
 export function openFind(app: App, o: { replace?: boolean } = {}) {
   const ed = editorOf(app.active.value);
   if (!ed) return;
   const words = ed.selection(), take = words && !words.includes('\n') && words.length < 200;
   find.value = { ...find.value, open: true, replace: o.replace || (find.value.open && find.value.replace), ...(take ? { text: words } : {}) };
-  asked.value++;
+  asked.value = true;
 }
 export function closeFind(app: App) {
   if (!find.value.open) return;
@@ -35,13 +35,19 @@ export function go(app: App, to: 'next' | 'previous') {
   const ed = editorOf(app.active.value);
   if (ed) stand.value = ed.findGo(to);
 }
-export const findHooks: EditorHooks = {
+export const findHooks = (app: App): EditorHooks => ({
   change(ed, why) {
     if (!find.value.open || why !== 'typed') return;
     const now = ed.findNow();
     if (now.count !== stand.value.count || now.at !== stand.value.at) stand.value = now;
   },
-};
+  /** From the words too, where the keyboard is after replacing. */
+  key(_ed, e) {
+    if (e.key !== 'Escape' || !find.value.open) return false;
+    closeFind(app);
+    return true;
+  },
+});
 
 export function FindBar({ app, tab }: { app: App; tab: Tab }) {
   const f = find.value, field = useRef<HTMLInputElement>(null), made = editorsChanged.value;
@@ -54,15 +60,15 @@ export function FindBar({ app, tab }: { app: App; tab: Tab }) {
     stand.value = now.count && ed.selection().toLowerCase() === text.toLowerCase() && !matchCase && !wholeWords ? now : ed.find({ text, matchCase, wholeWords });
     return () => { if (!ed.dom.isConnected) return; ed.find(null); };
   }, [open, text, matchCase, wholeWords, tab.key, tab.session, made]);
-  useLayoutEffect(() => { if (open && asked.value) { field.current?.focus(); field.current?.select(); } }, [open, asked.value]);
+  // Asked for once: the bar stays open when another page comes to the front, but the keyboard is for that page then.
+  useLayoutEffect(() => { if (open && asked.value) { asked.value = false; field.current?.focus(); field.current?.select(); } }, [open, asked.value]);
   if (!open) return null;
 
   const { count, at } = stand.value, ed = editorOf(tab);
   const set = (patch: Partial<typeof f>) => { find.value = { ...find.value, ...patch }; };
   const keys = (e: KeyboardEvent) => {
     if (e.isComposing) return;
-    if (e.key === 'Escape') closeFind(app);
-    else if (e.key === 'Enter' && (e.currentTarget as HTMLElement).dataset.by === undefined) go(app, e.shiftKey ? 'previous' : 'next');
+    if (e.key === 'Enter' && (e.currentTarget as HTMLElement).dataset.by === undefined) go(app, e.shiftKey ? 'previous' : 'next');
     else if (e.key === 'Enter') one();
     else return;
     e.preventDefault();
@@ -72,15 +78,27 @@ export function FindBar({ app, tab }: { app: App; tab: Tab }) {
     if (!ed) return;
     const n = ed.replaceAll(find.value.by);
     stand.value = ed.findNow();
+    ed.focus(); // the button may turn itself off now, and Ctrl+Z is for the words
     if (!n) return;
     void tab.session.flush(true); // what was there before is in the page's history, whatever happens next
-    app.tell(n === 1 ? 'Replaced in 1 place.' : `Replaced in ${n} places.`, { action: { label: 'Undo', run: () => { ed.undo(); ed.focus(); } } });
+    app.tell(n === 1 ? 'Replaced in 1 place.' : `Replaced in ${n} places.`, {
+      action: {
+        label: 'Undo',
+        run: () => {
+          // The page may be behind another one by now, or closed, and then nothing can be undone in it.
+          if (editorOf(tab) !== ed) return app.tell('That page is closed. Open it and look in its history for the words from before.');
+          app.activate(tab.key);
+          ed.undo();
+          ed.focus();
+        },
+      },
+    });
   };
   const flip = (key: 'matchCase' | 'wholeWords', label: string, sign: string) => (
     <button type="button" class={`tool sign${f[key] ? ' is-on' : ''}`} aria-pressed={f[key]} aria-label={label} title={label} onClick={() => set({ [key]: !f[key] })}>{sign}</button>
   );
   return (
-    <div class="find-bar" role="search" aria-label="Find in this page">
+    <div class="find-bar" role="search" aria-label="Find in this page" onKeyDown={(e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); closeFind(app); } }}>
       <div>
         <label class="field"><Icon name="search" />
           <input ref={field} type="text" aria-label="Find in this page" placeholder="Find in this page" autocomplete="off" spellcheck={false} value={text} onInput={(e) => set({ text: e.currentTarget.value })} onKeyDown={keys} />

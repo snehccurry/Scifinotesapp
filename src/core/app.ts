@@ -29,6 +29,8 @@ export class App {
   readonly renaming = signal<Ref | null>(null);
   /** The row in the lists that gets the keyboard as soon as it is drawn. */
   readonly wantRow = signal<Ref | null>(null);
+  /** The tab that came to the front, until its words have the keyboard. */
+  readonly wantPage = signal<number | null>(null);
   readonly toasts = signal<Toast[]>([]);
   readonly question = signal<Question | null>(null);
   /** Words from another time that never reached their page. */
@@ -232,10 +234,11 @@ export class App {
 
   // ------------------------------------------------------------------ tabs ---
 
-  async openPage(r: Ref, o: { newTab?: boolean; quiet?: boolean } = {}): Promise<Tab | null> {
+  /** `stay`: the keyboard stays in the lists. Otherwise the next key goes into the page. */
+  async openPage(r: Ref, o: { newTab?: boolean; quiet?: boolean; stay?: boolean } = {}): Promise<Tab | null> {
     const there = this.tabs.value.find((t) => t.session.ref === r);
     if (there) {
-      this.activate(there.key);
+      this.activate(there.key, o.stay);
       return there;
     }
     if (!this.host.page && !o.quiet && (await this.host.focusPageWindow(r))) return null; // a page is open in one place at a time
@@ -249,7 +252,7 @@ export class App {
     const tab: Tab = { key: ++this.keys, session };
     const again = this.tabs.value.find((t) => t.session.ref === r); // clicked twice while the file was read
     if (again) {
-      this.activate(again.key);
+      this.activate(again.key, o.stay);
       return again;
     }
     // A page whose words could not be saved stays open; the new one goes beside it.
@@ -260,25 +263,28 @@ export class App {
         this.tabs.value = this.tabs.value.map((t) => (t === old ? tab : t));
         this.leave(old);
       } else this.tabs.value = [...this.tabs.value, tab];
-      this.activate(tab.key);
+      this.activate(tab.key, o.stay);
     });
     return tab;
   }
 
-  activate(key: number) {
+  activate(key: number, stay = false) {
     const t = this.tabs.value.find((x) => x.key === key);
     if (!t) return;
     this.activeKey.value = key;
     this.showSection(parentOf(t.session.ref));
     this.host.setTitle(this.host.page ? t.session.title.value : `${t.session.title.value} – Sci-fi Notes`);
-    this.drawer.value = false;
+    if (!stay) {
+      this.wantPage.value = key;
+      this.drawer.value = false;
+    }
     this.remember();
   }
 
   private leave(t: Tab) {
     void t.session.settle().then(async (ok) => { if (!ok) await t.session.aside(); }).finally(() => t.session.dispose());
   }
-  private dropTab(key: number) {
+  private dropTab(key: number, stay = false) {
     const i = this.tabs.value.findIndex((t) => t.key === key);
     if (i < 0) return;
     const rest = this.tabs.value.filter((t) => t.key !== key);
@@ -287,7 +293,7 @@ export class App {
       if (this.activeKey.value === key) {
         this.activeKey.value = null;
         const next = rest[Math.min(i, rest.length - 1)];
-        if (next) this.activate(next.key);
+        if (next) this.activate(next.key, stay);
         else this.host.setTitle('Sci-fi Notes');
       }
     });
@@ -308,9 +314,9 @@ export class App {
     this.tabs.value = list;
     this.remember();
   }
-  cycle(by: 1 | -1) {
+  cycle(by: 1 | -1, stay = false) {
     const list = this.tabs.value, i = list.findIndex((t) => t.key === this.activeKey.value);
-    if (list.length > 1) this.activate(list[(i + by + list.length) % list.length].key);
+    if (list.length > 1) this.activate(list[(i + by + list.length) % list.length].key, stay);
   }
 
   async openWindow(r: Ref) {
@@ -465,7 +471,7 @@ export class App {
     this.focusRow(next);
     for (const t of this.tabs.value.filter((x) => isInside(x.session.ref, r))) {
       t.session.dispose();
-      this.dropTab(t.key);
+      this.dropTab(t.key, inList);
     }
     // Another page may have come to the front. Someone who is tidying up the list stays where they are.
     if (inList) batch(() => { if (seen.section) this.showSection(seen.section); this.drawer.value = seen.drawer; });
@@ -491,7 +497,7 @@ export class App {
     if (toast) this.hush(toast.id);
     if (!r) return;
     if (inList) this.focusRow(r);
-    if (depthOf(r) === 3) await this.openPage(r, { newTab: true });
+    if (depthOf(r) === 3) await this.openPage(r, { newTab: true, stay: inList });
     else this.showSection(depthOf(r) === 2 ? r : (this.tree.value.find((n) => n.ref === r)?.sections[0]?.ref ?? null));
   }
 

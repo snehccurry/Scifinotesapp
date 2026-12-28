@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { Float } from '../../app/Float';
-import { editorOf } from '../../app/PageView';
+import { editorOf, front } from '../../app/PageView';
 import { best, Picker, type HitGroup } from '../../app/Picker';
 import type { App } from '../../core/app';
 import { isPageLink, isWebLink, momentIn, pagesOf } from '../../core/links';
@@ -85,7 +85,7 @@ export function linkClicks(app: App): EditorHooks {
 }
 
 export function LinkBubble({ app }: { app: App }) {
-  const b = bubble.value;
+  const b = bubble.value?.ed === front(app) ? bubble.value : null; // it goes away with its page
   useEffect(() => {
     if (!b) return;
     const shut = (e: Event) => { if (!(e.target as Element).closest?.('.link-bubble')) bubble.value = null; };

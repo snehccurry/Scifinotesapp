@@ -388,6 +388,8 @@ A feature is a folder in `src/features/<name>/` with `index.ts` exporting `insta
 
 **Take the focus at once.** Whatever opens a panel, field or page moves the focus in `useLayoutEffect` or directly in the key handler, never in `useEffect`, a timer or TipTap's `focus` command. Otherwise the keys someone types right after a shortcut land in the page behind it and change a note. `keys typed right after a shortcut go where they should` tests this in the real window.
 
+**The next key goes into the page in front.** `app.activate` asks for the keyboard (`wantPage`) and `PageView` gives it to the words, as soon as no panel lies over them. `stay` leaves it in the lists or the tabs, for someone who moves through them with the keyboard. When the thing that has the keyboard goes away or turns itself off, `keepKeyboard` (`app/keyboard.ts`) puts it back into the panel or the page. What was let go of with `blur()` stays without it. A bar over a page is only drawn while its editor is `front(app)`. Whatever promises a middle-click belongs in `MIDDLE` in `Shell.tsx`, or Windows starts to scroll there and the click never arrives.
+
 **Look at the real window.** Pictures of the page alone missed three bugs that `npm run shots -- --real` showed: white behind the glass, keys lost to the page, and a page shown for a moment without its words.
 
 **Two things the real window showed in slice 3.** `main.tsx` stops browser keys such as Ctrl+G and Ctrl+P on the window. A studio must listen for keys on `document`, which comes before that, or its own Ctrl+G never arrives. And `useSignalEffect` runs after the next paint: use `effect()` inside `useLayoutEffect` when something on the screen is measured from what the effect does.

@@ -4,13 +4,15 @@ import { TextSelection } from '@tiptap/pm/state';
 import { Float } from '../../app/Float';
 import { Icon, type IconName } from '../../app/Icon';
 import { showMenu, type MenuItem } from '../../app/Menu';
+import { front } from '../../app/PageView';
 import type { App } from '../../core/app';
 import type { EditorHooks } from '../../editor/hooks';
 import { isRich, type RichEditor } from '../../editor/rich/rich';
 import { columnSide, inTable, tableDo, type TableAction } from '../../editor/rich/table';
 import { BLOCKS, WORDS } from './styles';
 
-/** `seen` goes up so the bars are drawn again when only the cursor or a style changed. */
+/** `seen` goes up so the bars are drawn again when only the cursor or a style changed. A bar belongs to the page in front:
+ * a page that is closed or deleted takes its bar with it, though its editor has no time to say that it was left. */
 const words = signal<{ ed: RichEditor; seen: number } | null>(null), table = signal<{ ed: RichEditor; seen: number } | null>(null);
 let pressed = false, last: RichEditor | null = null, seen = 0;
 
@@ -45,7 +47,7 @@ function Do({ icon, label, keys, on, menu, run }: { icon: IconName; label: strin
 
 export function WordBar({ app }: { app: App }) {
   const b = words.value;
-  if (!b) return null;
+  if (!b || b.ed !== front(app)) return null;
   const { ed } = b, { view, state } = ed.editor;
   const at = () => {
     const a = view.coordsAtPos(state.selection.from), z = view.coordsAtPos(state.selection.to, -1);
@@ -63,9 +65,9 @@ export function WordBar({ app }: { app: App }) {
   );
 }
 
-export function TableBar() {
+export function TableBar({ app }: { app: App }) {
   const b = table.value;
-  if (!b || b.ed.editor.isDestroyed || !inTable(b.ed.editor)) return null;
+  if (!b || b.ed !== front(app) || !inTable(b.ed.editor)) return null;
   const { ed } = b, { view, state } = ed.editor;
   const at = () => {
     const n = view.domAtPos(state.selection.from).node;

@@ -22,7 +22,7 @@ export function Tabs({ app }: { app: App }) {
       onKeyDown={(e) => {
         const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
         if (!by || e.ctrlKey) return;
-        app.cycle(by as 1 | -1);
+        app.cycle(by as 1 | -1, true);
         requestAnimationFrame(() => bar.current?.querySelector<HTMLElement>('.is-here [role=tab]')?.focus());
       }}>
       {tabs.map((t) => {

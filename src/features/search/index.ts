@@ -9,7 +9,7 @@ export function search(app: App) {
   const open = () => app.active.value !== null;
   addPanel('search', SearchPanel);
   addPageBar('find', 10, FindBar);
-  addEditorHooks(findHooks);
+  addEditorHooks(findHooks(app));
   addEditorHooks({ follow: (_ed, href) => { if (/^#(?!p=)/.test(href)) openSearch(app, href); } });
   slots.palette.push((_app, typed) => (typed.trim() ? { name: 'Inside pages', hits: [{ key: 'search.all', icon: 'search', title: `Search every page for “${typed.trim()}”`, keys: 'Ctrl+Shift+F', run: () => openSearch(app, typed.trim()) }] } : { name: '', hits: [] }));
   registerCommands(

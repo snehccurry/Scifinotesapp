@@ -172,25 +172,29 @@ test('a page opens where you left it, also the next time', async () => {
   const home = put(throwaway('notes'), { 'N/S/Rich one/page.md': long(300), 'N/S/Flat one.txt': long(300), 'N/S/Elsewhere.txt': 'x' });
   let run = await start({ home, settings: SMALL }), { page } = run;
   const top = () => page.locator('.page:not([hidden]) .page-scroll').evaluate((e) => Math.round(e.scrollTop));
+  // A page that has the keyboard may move by a line when it measures the lines that come into view, so where it stands after
+  // that is the place to come back to.
   const go = async (name: string, y: number) => {
     await open(page, name);
     await page.locator('.page:not([hidden]) .page-scroll').evaluate((e, y) => { e.scrollTop = y; }, y);
     await sleep(150);
+    const at = await top();
+    expect(Math.abs(at - y)).toBeLessThan(60);
+    return at;
   };
-  await go('Rich one', 4000);
-  await go('Flat one', 2500);
+  const rich = await go('Rich one', 4000), flat = await go('Flat one', 2500);
   await open(page, 'Elsewhere');
   await open(page, 'Rich one');
-  await expect.poll(top).toBe(4000);
+  await expect.poll(top).toBe(rich);
   await open(page, 'Flat one');
-  await expect.poll(top).toBe(2500);
+  await expect.poll(top).toBe(flat);
   await run.close();
   run = await start({ home, config: run.config });
   page = run.page;
   await expect(title(page)).toHaveValue('Flat one');
-  await expect.poll(top).toBe(2500);
+  await expect.poll(top).toBe(flat);
   await open(page, 'Rich one');
-  await expect.poll(top).toBe(4000);
+  await expect.poll(top).toBe(rich);
 });
 
 test('ink and 3D work in a page’s own window', async () => {

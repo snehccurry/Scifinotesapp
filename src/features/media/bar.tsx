@@ -4,6 +4,8 @@ import { NodeSelection } from '@tiptap/pm/state';
 import { Float } from '../../app/Float';
 import { Icon, type IconName } from '../../app/Icon';
 import { showMenu, type MenuItem } from '../../app/Menu';
+import { front } from '../../app/PageView';
+import type { App } from '../../core/app';
 import type { EditorHooks } from '../../editor/hooks';
 import { isRich } from '../../editor/rich/rich';
 import { address, openElsewhere, setData, showFile, type Shown } from './block';
@@ -63,9 +65,9 @@ const Do = ({ icon, label, on, menu, run }: { icon: IconName; label: string; on?
   <button type="button" class={`tool${on ? ' is-on' : ''}`} tabIndex={-1} aria-pressed={on} aria-haspopup={menu ? 'menu' : undefined} aria-label={label} title={label} onMouseDown={(e) => e.preventDefault()} onClick={run}><Icon name={icon} /></button>
 );
 
-export function MediaBar() {
-  const c = chosen.value;
-  if (!c || !c.s.dom.isConnected || c.s.dom.dataset.state || !c.s.ctx.editable) return null;
+export function MediaBar({ app }: { app: App }) {
+  const c = chosen.value, ed = front(app);
+  if (!c || !isRich(ed) || ed.editor !== c.s.ctx.editor || !c.s.dom.isConnected || c.s.dom.dataset.state || !c.s.ctx.editable) return null;
   const { s } = c, e = s.embed.value, picture = e.type === 'image', sound = e.type === 'audio', side = alignOf(e.data), player = players.get(s), extra = barFor.get(e.type)?.(s), tools = picture ? pictureTools.map((f) => f(s)) : [];
   if (!picture && !player && !extra) return null; // it is being recorded
   const at = () => {

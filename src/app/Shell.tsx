@@ -5,6 +5,7 @@ import { Dialog } from './Dialog';
 import { drag } from './drag';
 import { PageGuard, PanelGuard } from './Guard';
 import { Emblem, Icon } from './Icon';
+import { keepKeyboard } from './keyboard';
 import { MenuHost } from './Menu';
 import { PageView } from './PageView';
 import { Palette, SettingsPanel, Shortcuts } from './panels';
@@ -13,6 +14,11 @@ import { slots } from './slots';
 import { Tabs } from './Tabs';
 import { Titlebar } from './Titlebar';
 import { NARROW, STACK, width } from './viewport';
+
+/** Where the middle button does something. Without this, Windows starts to scroll there by moving the mouse as soon as
+ * the list, the tabs or the page can scroll, and the click never arrives. */
+const MIDDLE = '.tabs, .row.is-page, a[href], .wiki, .tag-word, .scene-live';
+const noScrolling = (e: MouseEvent) => { if (e.button === 1 && (e.target as Element).closest(MIDDLE)) e.preventDefault(); };
 
 function Empty({ app }: { app: App }) {
   return (
@@ -30,6 +36,7 @@ export function Shell({ app }: { app: App }) {
   const s = app.settings.value, alone = app.host.page !== null, w = width.value;
   const narrow = w < NARROW, stacked = !narrow && w < STACK;
   useLayoutEffect(() => { app.narrow.value = narrow; if (!narrow) app.drawer.value = false; }, [narrow]);
+  useLayoutEffect(() => keepKeyboard(app), []);
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.look = s.look;
@@ -42,7 +49,7 @@ export function Shell({ app }: { app: App }) {
   const side = !alone && (narrow ? app.drawer.value : s.sidebar);
   const panel = app.panel.value, Extra = panel ? slots.panels.get(panel) : undefined, q = app.question.value, whole = !!panel && slots.whole.has(panel);
   return (
-    <div class={`shell${narrow ? ' is-narrow' : stacked ? ' is-stacked' : ''}${whole ? ' is-whole' : ''}`}>
+    <div class={`shell${narrow ? ' is-narrow' : stacked ? ' is-stacked' : ''}${whole ? ' is-whole' : ''}`} onMouseDown={noScrolling}>
       <Titlebar app={app} whole={whole} />
       <div class="deck" inert={whole}>
         {narrow && side && <div class="shade" onClick={() => { app.drawer.value = false; }} />}
