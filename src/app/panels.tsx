@@ -83,7 +83,7 @@ async function otherFolder(app: App, usual: boolean) {
     if (!usual && !f) return;
     const has = f ? (f.notebooks ? `It has ${count(f.notebooks, 'notebook')} with ${count(f.pages, 'page')}.` : 'It has no notebooks yet. To take yours along, copy them there in File Explorer first.') : '';
     app.panel.value = null;
-    if (!(await app.ask({ title: f ? `Use “${f.place}” for your notes?` : 'Go back to the usual notes folder?', text: `${has} The app closes and opens again. The notes you have now stay where they are, in ${now}.`.trim(), yes: 'Use it' }))) return;
+    if (!(await app.ask({ title: f ? 'Use this folder for your notes?' : 'Go back to the usual notes folder?', text: `${f ? `${f.place}\n` : ''}${has} The app closes and opens again. The notes you have now stay where they are, in ${now}.`.trim(), yes: 'Use it' }))) return;
     if (await app.finish()) await app.host.useFolder(f);
   } catch (e) { bad(e); }
 }

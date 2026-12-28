@@ -206,7 +206,7 @@
 .is-bare .dialog-body { padding: 0; overflow: hidden; }
 .dialog-body > header { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 1; margin: 0 calc(var(--s5) * -1) var(--s2); padding: var(--s3) var(--s3) var(--s2) var(--s5); background: rgb(var(--raise)); }
 .dialog :is(h2, p) { overflow-wrap: break-word; }
-.dialog h2 { font: 400 19px/1.3 var(--font-title); color: var(--strong); outline: 0; }
+.dialog h2 { min-width: 0; font: 400 19px/1.3 var(--font-title); color: var(--strong); outline: 0; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s5); }
 
 .palette-field { display: flex; align-items: center; gap: var(--s3); height: 50px; padding: 0 var(--s4); border-bottom: 1px solid var(--line); color: var(--accent); }

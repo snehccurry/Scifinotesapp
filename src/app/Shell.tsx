@@ -71,7 +71,7 @@ export function Shell({ app }: { app: App }) {
       </PanelGuard>
       {q && (
         <Dialog title={q.title} onClose={() => q.answer(false)} focusInside>
-          <p>{q.text}</p>
+          {q.text.split('\n').map((t) => <p key={t}>{t}</p>)}
           <div class="dialog-buttons"><button type="button" class="quiet" autofocus={q.danger} onClick={() => q.answer(false)}>Cancel</button><button type="button" class={q.danger ? 'solid is-danger' : 'solid'} autofocus={!q.danger} onClick={() => q.answer(true)}>{q.yes}</button></div>
         </Dialog>
       )}
