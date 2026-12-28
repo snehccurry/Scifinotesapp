@@ -51,7 +51,7 @@ fs.copyFileSync(built, exe);
 // Start it once the way a person would: alone in an empty folder, with notes and settings of its own.
 process.env.SCIFINOTES_EXE = path.join(fs.mkdtempSync(path.join(process.env.SCIFI_SCRATCH ?? process.env.TEMP ?? '.', 'scifi-alone-')), 'SciFiNotes.exe');
 fs.copyFileSync(exe, process.env.SCIFINOTES_EXE);
-const { launch } = await import('./launch.mjs');
+const { launch, sweep } = await import('./launch.mjs');
 const run = await launch();
 try {
   await run.page.getByRole('heading', { name: 'Notes you can see through' }).waitFor({ timeout: 15000 });
@@ -61,6 +61,8 @@ try {
   await run.close();
 }
 must(fs.readdirSync(path.dirname(process.env.SCIFINOTES_EXE)).length === 1, 'leaves nothing beside itself');
+await sweep();
+fs.rmSync(path.dirname(process.env.SCIFINOTES_EXE), { recursive: true, force: true });
 
 const bytes = fs.readFileSync(exe), sum = createHash('sha256').update(bytes).digest('hex');
 fs.writeFileSync(path.join(out, 'SciFiNotes.exe.sha256'), `${sum}  SciFiNotes.exe\n`);

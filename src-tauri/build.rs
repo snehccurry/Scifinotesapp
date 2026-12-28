@@ -19,7 +19,9 @@ fn starter() -> Result<(), String> {
         other => return Err(format!("WebView2 does not run on {other}")),
     };
     let dll = Path::new(from).with_file_name(kind).join("WebView2Loader.dll");
-    fs::copy(&dll, Path::new(&want("OUT_DIR")?).join("WebView2Loader.dll")).map_err(|e| format!("{}: {e}", dll.display()))?;
+    // Not fs::copy: that keeps the date from inside the crate, and programs that tidy up build folders take old files away.
+    let to = Path::new(&want("OUT_DIR")?).join("WebView2Loader.dll");
+    fs::read(&dll).and_then(|b| fs::write(to, b)).map_err(|e| format!("{}: {e}", dll.display()))?;
     Ok(())
 }
 

@@ -18,11 +18,18 @@ const freePort = () => new Promise((done, fail) => {
   });
 });
 
+/** @type {string[]} */
+const made = [];
 /** A new empty folder that belongs to this run. */
 export function throwaway(name) {
   const base = process.env.SCIFI_SCRATCH ?? os.tmpdir();
   fs.mkdirSync(base, { recursive: true });
-  return fs.mkdtempSync(path.join(base, `scifi-${name}-`));
+  made.push(fs.mkdtempSync(path.join(base, `scifi-${name}-`)));
+  return made[made.length - 1];
+}
+/** Take away the folders that were made here. WebView2 may hold on to its own for a moment. */
+export async function sweep() {
+  for (const dir of made.splice(0)) await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 }).catch(() => {});
 }
 
 /**

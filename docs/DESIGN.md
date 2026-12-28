@@ -311,7 +311,7 @@ An instrument you see through: ink-blue or smoke, hairlines, small corners, one 
 - Movement answers an action and is over in under 200 ms. Nothing moves by itself.
 - Widths: from 940 px three columns; from 620 px notebooks above pages in one column; below that the column slides over the page. The smallest window is 360 by 320 and must be usable.
 - A list is one stop for Tab, on the row that is open; the arrow keys go on from there.
-- A contrast theme of Windows takes all colours away. Colour that says something (swatches, the meter, switches) keeps them with `forced-color-adjust: none`, and what is chosen gets a frame: see the block in `base.css`, and look with `npm run shots -- --strong`.
+- A contrast theme of Windows brings its own few colours. `tokens.css` gives the tokens those names (`Highlight`, `CanvasText`, `GrayText`), so use tokens and it follows. Colour that says something (swatches, section marks, drawings) keeps itself with `forced-color-adjust: none`, and what is chosen gets a frame: see the `forced-colors` part of `base.css`. Look at it with `npm run shots -- --strong`, and with `--light` added for a light theme.
 - Controls are at least 24 by 24, or have that much room around their middle.
 - Every control has a name and a visible focus, and works from the keyboard. Panels use `Dialog`, menus use `showMenu`. Text contrast is at least 4.5 to 1 on the app's own surfaces.
 
@@ -466,6 +466,6 @@ npm run package             package/SciFiNotes.exe, the one file to download, ch
 node tools/welcome.mjs      the files of the first pages; node tools/icon.mjs the icon
 ```
 
-`CARGO_TARGET_DIR` moves the Rust build folder, `CARGO_BUILD_JOBS` limits it, and `SCIFI_SCRATCH` is where tests put their throwaway folders. The app itself reads `SCIFINOTES_HOME` (notes) and `SCIFINOTES_SETTINGS` (settings and WebView2 data); `SCIFINOTES_NO_FOCUS=1` opens it without taking the keyboard, `SCIFINOTES_SAVE_TO=<folder>` answers the export and new-backup dialogs, and `SCIFINOTES_OPEN=<path>` the ones for a backup or folder that is there already, for tests. `SCIFINOTES_EXE` lets the tests drive another exe, such as the packaged one, and `SCIFI_PACKAGE` is where that one goes. The app sets `SCIFINOTES_AFTER` itself for the copy that takes its place.
+`CARGO_TARGET_DIR` moves the Rust build folder, `CARGO_BUILD_JOBS` limits it, and `SCIFI_SCRATCH` is where tests put their throwaway folders. A test that passes takes its folders away again; after a failure they stay, to look at. The app itself reads `SCIFINOTES_HOME` (notes) and `SCIFINOTES_SETTINGS` (settings and WebView2 data); `SCIFINOTES_NO_FOCUS=1` opens it without taking the keyboard, `SCIFINOTES_SAVE_TO=<folder>` answers the export and new-backup dialogs, and `SCIFINOTES_OPEN=<path>` the ones for a backup or folder that is there already, for tests. `SCIFINOTES_EXE` lets the tests drive another exe, such as the packaged one, and `SCIFI_PACKAGE` is where that one goes. The app sets `SCIFINOTES_AFTER` itself for the copy that takes its place.
 
 The version is in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`. `npm run package` stops when they differ.

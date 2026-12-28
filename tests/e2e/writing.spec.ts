@@ -191,7 +191,7 @@ test('a template, a plain page that becomes a page, and a page dragged to anothe
   await act(page, 'turn this plain');
   await page.getByRole('button', { name: 'Turn into a page' }).click();
   await expect.poll(() => peek(`${DIR}/Doppler/page.md`)).toContain('pitch rises');
-  expect(fs.existsSync(path.join(run.home, `${DIR}/Doppler.txt`))).toBe(false);
+  await expect.poll(() => fs.existsSync(path.join(run.home, `${DIR}/Doppler.txt`))).toBe(false); // the old file goes once the new one is safe
   expect(past(`${DIR}/Doppler/.history`)).toContain('pitch rises\r\n    then falls #exam\r\n');
 
   await act(page, 'from a template');

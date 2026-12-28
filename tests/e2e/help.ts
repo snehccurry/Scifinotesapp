@@ -3,14 +3,19 @@ import { expect, test as base, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { launch, throwaway } from '../../tools/launch.mjs';
+import { launch, sweep, throwaway } from '../../tools/launch.mjs';
 import type { Invoke } from '../../src/storage/tauri';
 
 export type Running = Awaited<ReturnType<typeof launch>>;
 let now: Running | undefined;
 /** Playwright's test, and after each one the window is closed. (A hook in this file would count for the first spec only.) */
 export const test = base.extend<{ closing: void }>({
-  closing: [async ({}, use) => { await use(); await now?.close(); now = undefined; }, { auto: true }],
+  closing: [async ({}, use, info) => {
+    await use();
+    await now?.close();
+    now = undefined;
+    if (info.status === info.expectedStatus) await sweep(); // after a failure the folders stay, to look at
+  }, { auto: true }],
 });
 /** Start the app. It is closed after the test. `first`: stay on the panel that greets new people. */
 export const start = async (o: Parameters<typeof launch>[0] & { first?: boolean } = {}) => {

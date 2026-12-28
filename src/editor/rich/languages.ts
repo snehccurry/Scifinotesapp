@@ -53,7 +53,10 @@ export function loadLanguage(l: Language, then: () => void): boolean {
   }
   ready.set(l.name, 'loading');
   waiting.push(then);
-  l.load().then((p) => ready.set(l.name, StreamLanguage.define(p)), () => ready.set(l.name, 'failed')).finally(() => waiting.splice(0).forEach((f) => f()));
+  // Once more after a moment if it did not load: without its colours the code would stay plain until the app starts again.
+  l.load().catch(() => new Promise((r) => setTimeout(r, 300)).then(l.load))
+    .then((p) => ready.set(l.name, StreamLanguage.define(p)), () => ready.set(l.name, 'failed'))
+    .then(() => { for (const f of waiting.splice(0)) try { f(); } catch (e) { console.error(e); } }); // one page that is gone keeps no colour from the others
   return false;
 }
 const waiting: (() => void)[] = [];

@@ -281,7 +281,7 @@ async function notes(home) {
 }
 
 async function inWindow() {
-  const { launch, throwaway } = await import('./launch.mjs');
+  const { launch, sweep, throwaway } = await import('./launch.mjs');
   const { slide } = await import('./screen.mjs');
   // Windows adds an invisible 8 px edge for resizing, so the window can be seen from 8 px further right.
   const X = 60, Y = 60, EDGE = 8;
@@ -314,6 +314,7 @@ async function inWindow() {
     } finally {
       await run.close();
       await back.close();
+      await sweep();
     }
   }
 }
